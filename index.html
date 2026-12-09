@@ -73,6 +73,10 @@
   .team input{text-align:center}
   .score{font-size:64px;font-weight:700;font-variant-numeric:tabular-nums;margin:8px 0}
   button.big{font-size:22px;padding:16px}
+  .lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin-top:12px}
+  .lib-item{padding:6px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px}
+  .lib-item canvas{width:100%;aspect-ratio:1;border:0;border-radius:6px}
+  .lib-item.sel{border-color:var(--accent2);box-shadow:0 0 0 1px var(--accent2)}
   details summary{cursor:pointer;color:var(--muted);font-size:13px}
 </style>
 </head>
@@ -145,20 +149,32 @@
   <!-- 圖片/GIF -->
   <section class="tab" id="tab-image">
     <div class="card">
-      <h2>圖片或 GIF 動畫</h2>
-      <input type="file" id="imgFile" accept="image/*" style="display:none">
-      <button class="wide" id="btnPick">選擇圖片 / GIF</button>
-      <div class="row">
-        <div><label>縮放方式</label>
-          <select id="imgFit"><option value="cover" selected>填滿（裁切）</option><option value="contain">完整顯示（留黑邊）</option><option value="stretch">拉伸</option></select></div>
-        <div><label>平滑縮小</label>
-          <select id="imgSmooth"><option value="1" selected>開（照片）</option><option value="0">關（像素圖）</option></select></div>
+      <h2>圖庫</h2>
+      <div class="seg" id="libSeg">
+        <button data-lib="static" class="sel">靜態圖</button>
+        <button data-lib="anim">動態圖</button>
+        <button data-lib="mine">我的圖片</button>
       </div>
+      <div id="libGrid" class="lib"></div>
+      <div id="mineBox" style="display:none">
+        <input type="file" id="imgFile" accept="image/*" style="display:none">
+        <button class="wide" id="btnPick" style="margin-top:12px">從手機選擇圖片 / GIF</button>
+        <div class="row">
+          <div><label>縮放方式</label>
+            <select id="imgFit"><option value="cover" selected>填滿（裁切）</option><option value="contain">完整顯示（留黑邊）</option><option value="stretch">拉伸</option></select></div>
+          <div><label>平滑縮小</label>
+            <select id="imgSmooth"><option value="1" selected>開（照片）</option><option value="0">關（像素圖）</option></select></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 id="selName">預覽</h2>
       <div class="preview-wrap"><canvas id="imgPreview" class="pix" width="32" height="32" style="width:192px;height:192px"></canvas></div>
-      <p class="hint" id="imgInfo">尚未選擇檔案</p>
+      <p class="hint" id="imgInfo" style="text-align:center">點上面的圖選擇</p>
       <div class="progress" id="imgProg"><div></div></div>
       <div style="height:10px"></div>
       <button class="primary wide" id="btnImg" disabled>傳送到螢幕</button>
+      <button class="wide" id="btnToDraw" style="margin-top:8px;display:none">放到畫布修改</button>
     </div>
   </section>
 
@@ -280,6 +296,40 @@
       <button class="wide" id="btnTime">同步手機時間到螢幕</button>
     </div>
     <div class="card">
+      <h2>顏色校正</h2>
+      <p class="hint" style="margin-top:0">先按「紅」「綠」「藍」看螢幕亮的顏色對不對；不對就改「顏色順序」。再傳「測試圖」，調到灰階漸層看起來均勻、白色不偏色為止。所有傳出去的圖片、文字、時鐘顏色都會套用這裡的設定。</p>
+      <div class="row" style="margin-top:10px">
+        <button data-test="r" style="color:#ff5c5c">紅</button>
+        <button data-test="g" style="color:#4cd964">綠</button>
+        <button data-test="b" style="color:#5aa9ff">藍</button>
+        <button data-test="w">白</button>
+      </div>
+      <button class="wide" id="btnTestImg" style="margin-top:8px">傳送測試圖</button>
+      <label>顏色順序</label>
+      <select id="ccOrder">
+        <option value="rgb" selected>RGB（標準）</option>
+        <option value="rbg">RBG（綠藍對調）</option>
+        <option value="grb">GRB（紅綠對調）</option>
+        <option value="gbr">GBR</option>
+        <option value="brg">BRG</option>
+        <option value="bgr">BGR（紅藍對調）</option>
+      </select>
+      <label>伽瑪（暗部壓暗） <span id="ccGammaV">1.0</span></label>
+      <input type="range" id="ccGamma" min="1" max="3" step="0.1" value="1">
+      <label>飽和度 <span id="ccSatV">100</span>%</label>
+      <input type="range" id="ccSat" min="50" max="200" step="5" value="100">
+      <label>紅色強度 <span id="ccRV">100</span>%</label>
+      <input type="range" id="ccR" min="30" max="100" value="100">
+      <label>綠色強度 <span id="ccGV">100</span>%</label>
+      <input type="range" id="ccG" min="30" max="100" value="100">
+      <label>藍色強度 <span id="ccBV">100</span>%</label>
+      <input type="range" id="ccB" min="30" max="100" value="100">
+      <div class="row" style="margin-top:12px">
+        <button id="ccLed">LED 建議值</button>
+        <button id="ccResetBtn">恢復原始</button>
+      </div>
+    </div>
+    <div class="card">
       <h2>連線與傳輸</h2>
       <label class="check"><input type="checkbox" id="allDevices">連線時顯示所有藍牙裝置</label>
       <label>每次藍牙寫入大小（位元組）</label>
@@ -299,7 +349,7 @@
 
 <nav id="nav">
   <button data-tab="text" class="active"><span class="ic">🔤</span>文字</button>
-  <button data-tab="image"><span class="ic">🖼️</span>圖片</button>
+  <button data-tab="image"><span class="ic">🖼️</span>圖庫</button>
   <button data-tab="draw"><span class="ic">🎨</span>畫圖</button>
   <button data-tab="clock"><span class="ic">🕒</span>時鐘</button>
   <button data-tab="count"><span class="ic">⏳</span>倒數</button>
@@ -500,7 +550,8 @@ function drawTextPreview() {
 $('txtSpeed').addEventListener('input', () => $('txtSpeedV').textContent = $('txtSpeed').value);
 $('btnText').onclick = async () => {
   const t = $('txt').value; if (!t.trim()) { toast('請輸入文字'); return; }
-  if (await sendShow(textPacket(t, textOpts()))) toast('文字已傳送');
+  const o = textOpts(); o.color = ccColor(o.color); o.bg = ccColor(o.bg);
+  if (await sendShow(textPacket(t, o))) toast('文字已傳送');
 };
 
 /* ---------- Image / GIF ---------- */
@@ -552,7 +603,8 @@ $('imgFile').onchange = async e => {
     }
     renderFrames();
     $('imgInfo').textContent = imgSource.type === 'gif' ? `GIF 動畫，${imgSource.frames.length} 格` : '靜態圖片';
-    $('btnImg').disabled = false;
+    $('btnImg').disabled = false; $('selName').textContent = file.name;
+    $('btnToDraw').style.display = imgSource.type === 'gif' ? 'none' : '';
   } catch (err) { console.error(err); $('imgInfo').textContent = '無法讀取這個檔案'; }
 };
 ['imgFit', 'imgSmooth'].forEach(id => $(id).addEventListener('change', renderFrames));
@@ -563,7 +615,7 @@ function canvasPng(data) {
   return new Promise(res => cv.toBlob(async b => res(new Uint8Array(await b.arrayBuffer())), 'image/png'));
 }
 async function sendStill(data, prog) {
-  const png = await canvasPng(data);
+  const png = await canvasPng(ccData(data));
   diyOn = true;
   return send([new Uint8Array(CMD.diyMode(true)), ...imagePackets(png)], prog);
 }
@@ -573,7 +625,7 @@ $('btnImg').onclick = async () => {
   const prog = f => fill.style.width = (f * 100).toFixed(1) + '%';
   $('btnImg').disabled = true;
   let ok;
-  if (imgFrames.length > 1) ok = await sendShow(gifPackets(encodeGif(imgFrames, SIZE)), prog);
+  if (imgFrames.length > 1) ok = await sendShow(gifPackets(encodeGif(imgFrames.map(f => ({ data: ccData(f.data), delay: f.delay })), SIZE)), prog);
   else ok = await sendStill(imgFrames[0].data, prog);
   $('btnImg').disabled = false;
   if (ok) toast(imgFrames.length > 1 ? 'GIF 已傳送' : '圖片已傳送');
@@ -665,7 +717,7 @@ function setPx(x, y, c) {
   if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
   const i = y * SIZE + x; if (pixels[i] === c) return;
   pixels[i] = c; dctx.fillStyle = c; dctx.fillRect(x, y, 1, 1);
-  if ($('drawLive').checked && writeChar) { if (!diyOn) { diyOn = true; send(CMD.diyMode(true)); } send(CMD.pixel(hexToRgb(c), x, y)); }
+  if ($('drawLive').checked && writeChar) { if (!diyOn) { diyOn = true; send(CMD.diyMode(true)); } send(CMD.pixel(ccColor(hexToRgb(c)), x, y)); }
 }
 function line(x0, y0, x1, y1, c) {
   const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let err = dx + dy;
@@ -700,7 +752,7 @@ $('btnDrawSend').onclick = async () => {
 $('btnClock').onclick = async () => {
   const pk = [];
   if ($('clkSync').checked) pk.push(new Uint8Array(CMD.setTime(new Date())));
-  pk.push(new Uint8Array(CMD.clock(+$('clkStyle').value, $('clkDate').checked, $('clk24').checked, hexToRgb($('clkColor').value))));
+  pk.push(new Uint8Array(CMD.clock(+$('clkStyle').value, $('clkDate').checked, $('clk24').checked, ccColor(hexToRgb($('clkColor').value)))));
   if (await sendShow(pk)) toast('時鐘已設定');
 };
 
@@ -749,7 +801,7 @@ $('bri').addEventListener('input', () => {
 $('btnOn').onclick = () => send(CMD.screenOn());
 $('btnOff').onclick = () => send(CMD.screenOff());
 $('flip').onchange = e => send(CMD.flip(e.target.checked));
-$('btnFill').onclick = () => sendShow(CMD.fullColor(hexToRgb($('fillColor').value)));
+$('btnFill').onclick = () => sendShow(CMD.fullColor(ccColor(hexToRgb($('fillColor').value))));
 $('btnTime').onclick = async () => { if (await send(CMD.setTime(new Date()))) toast('時間已同步'); };
 $('chunkSize').value = String(store.get('chunk', 20));
 $('chunkSize').onchange = e => store.set('chunk', +e.target.value);
@@ -764,6 +816,282 @@ document.querySelectorAll('#nav button').forEach(b => b.onclick = () => {
 });
 $('btnConnect').onclick = connect;
 $('btnDisconnect').onclick = disconnect;
+/* ---------- Color correction ---------- */
+const CC_DEFAULT = { order: 'rgb', gamma: 1, sat: 100, r: 100, g: 100, b: 100 };
+let cc = Object.assign({}, CC_DEFAULT, store.get('cc', {}));
+let ccLut = null;
+function buildLut() {
+  ccLut = ['r', 'g', 'b'].map(k => {
+    const t = new Uint8Array(256), gain = cc[k] / 100;
+    for (let v = 0; v < 256; v++) t[v] = Math.round(255 * Math.pow(v / 255, cc.gamma) * gain);
+    return t;
+  });
+}
+function ccColor(c) {
+  let [r, g, b] = c;
+  if (cc.sat !== 100) {
+    const s = cc.sat / 100, l = 0.299 * r + 0.587 * g + 0.114 * b;
+    r = Math.max(0, Math.min(255, l + (r - l) * s)); g = Math.max(0, Math.min(255, l + (g - l) * s)); b = Math.max(0, Math.min(255, l + (b - l) * s));
+  }
+  const o = [ccLut[0][r | 0], ccLut[1][g | 0], ccLut[2][b | 0]];
+  const idx = { r: 0, g: 1, b: 2 };
+  return Array.from(cc.order, ch => o[idx[ch]]);
+}
+function ccData(data) {
+  const out = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3] / 255;
+    const c = ccColor([data[i] * a, data[i + 1] * a, data[i + 2] * a]);
+    out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = 255;
+  }
+  return out;
+}
+function ccUi() {
+  $('ccOrder').value = cc.order; $('ccGamma').value = cc.gamma; $('ccSat').value = cc.sat;
+  $('ccR').value = cc.r; $('ccG').value = cc.g; $('ccB').value = cc.b;
+  $('ccGammaV').textContent = (+cc.gamma).toFixed(1); $('ccSatV').textContent = cc.sat;
+  $('ccRV').textContent = cc.r; $('ccGV').textContent = cc.g; $('ccBV').textContent = cc.b;
+}
+function ccSave() { buildLut(); store.set('cc', cc); ccUi(); }
+[['ccOrder', 'order', v => v], ['ccGamma', 'gamma', parseFloat], ['ccSat', 'sat', v => parseInt(v, 10)],
+ ['ccR', 'r', v => parseInt(v, 10)], ['ccG', 'g', v => parseInt(v, 10)], ['ccB', 'b', v => parseInt(v, 10)]]
+  .forEach(([id, k, f]) => $(id).addEventListener('input', e => { cc[k] = f(e.target.value); ccSave(); }));
+$('ccLed').onclick = () => { cc = Object.assign({}, cc, { gamma: 2.2, sat: 120 }); ccSave(); toast('已套用：伽瑪 2.2、飽和度 120%'); };
+$('ccResetBtn').onclick = () => { cc = Object.assign({}, CC_DEFAULT); ccSave(); toast('已恢復原始設定'); };
+document.querySelectorAll('[data-test]').forEach(b => b.onclick = () => {
+  const c = { r: [255, 0, 0], g: [0, 255, 0], b: [0, 0, 255], w: [255, 255, 255] }[b.dataset.test];
+  sendShow(CMD.fullColor(ccColor(c)));
+});
+function testPattern() {
+  const d = new Uint8ClampedArray(SIZE * SIZE * 4);
+  const bars = [[255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255], [255, 255, 255], [255, 128, 0]];
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    let c; const t = Math.round(x / (SIZE - 1) * 255);
+    if (y < 10) c = bars[(x / 4) | 0];
+    else if (y < 16) c = [t, t, t];
+    else if (y < 21) c = [t, 0, 0];
+    else if (y < 26) c = [0, t, 0];
+    else c = [0, 0, t];
+    const i = (y * SIZE + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+  }
+  return d;
+}
+$('btnTestImg').onclick = async () => { if (await sendStill(testPattern())) toast('測試圖已傳送'); };
+buildLut(); ccUi();
+
+/* ---------- Gallery (all artwork generated in code) ---------- */
+const N = SIZE;
+const blank = () => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 3; i < d.length; i += 4) d[i] = 255; return d; };
+function px(d, x, y, c) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= N || y >= N) return; const i = (y * N + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; }
+function addPx(d, x, y, c, a) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= N || y >= N) return; const i = (y * N + x) * 4;
+  for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, d[i + k] + c[k] * a); }
+function fill(d, c) { for (let i = 0; i < d.length; i += 4) { d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; } }
+function rect(d, x, y, w, h, c) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) px(d, i, j, c); }
+function disc(d, cx, cy, r, c) { for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if ((x + .5 - cx) ** 2 + (y + .5 - cy) ** 2 <= r * r) px(d, x, y, c); }
+function ring(d, cx, cy, r0, r1, c, test) { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const q = Math.hypot(x + .5 - cx, y + .5 - cy); if (q >= r0 && q < r1 && (!test || test(x, y))) px(d, x, y, c); } }
+function poly(d, pts, c) {
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const X = x + .5, Y = y + .5; let ins = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > Y) !== (yj > Y) && X < (xj - xi) * (Y - yi) / (yj - yi) + xi) ins = !ins;
+    }
+    if (ins) px(d, x, y, c);
+  }
+}
+function line(d, x0, y0, x1, y1, w, c) {
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const X = x + .5, Y = y + .5, dx = x1 - x0, dy = y1 - y0, L = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((X - x0) * dx + (Y - y0) * dy) / L));
+    if (Math.hypot(X - (x0 + t * dx), Y - (y0 + t * dy)) <= w / 2) px(d, x, y, c);
+  }
+}
+function hsv(h, s = 1, v = 1) {
+  h = ((h % 1) + 1) % 1; const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  const [r, g, b] = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6];
+  return [r * 255 | 0, g * 255 | 0, b * 255 | 0];
+}
+function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+function heart(d, cx, cy, sc, c) {
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const X = (x + .5 - cx) / sc, Y = -(y + .5 - cy) / sc, a = X * X + Y * Y - 1;
+    if (a * a * a - X * X * Y * Y * Y <= 0) px(d, x, y, c);
+  }
+}
+function star(d, cx, cy, R, r, c, rot = 0) {
+  const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + rot + i * Math.PI / 5, q = i % 2 ? r : R; pts.push([cx + q * Math.cos(a), cy + q * Math.sin(a)]); }
+  poly(d, pts, c);
+}
+const tcv = document.createElement('canvas'); tcv.width = tcv.height = N;
+const tctx = tcv.getContext('2d', { willReadFrequently: true });
+function text(d, lines, c, size = 14, offY = 0) {
+  tctx.clearRect(0, 0, N, N); tctx.fillStyle = '#fff'; tctx.textAlign = 'center'; tctx.textBaseline = 'middle';
+  tctx.font = `bold ${size}px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
+  const lh = N / lines.length; lines.forEach((t, i) => tctx.fillText(t, N / 2, lh * i + lh / 2 + 1 + offY));
+  const s = tctx.getImageData(0, 0, N, N).data;
+  for (let i = 0; i < N * N; i++) if (s[i * 4 + 3] > 120) { d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; }
+}
+function smiley(d, closed) {
+  disc(d, 16, 16, 14, [255, 204, 0]);
+  if (closed) { rect(d, 9, 12, 5, 1, [60, 30, 0]); rect(d, 18, 12, 5, 1, [60, 30, 0]); }
+  else { disc(d, 11.5, 12, 2.2, [60, 30, 0]); disc(d, 20.5, 12, 2.2, [60, 30, 0]); }
+  ring(d, 16, 16, 7.5, 9.5, [60, 30, 0], (x, y) => y > 18);
+  disc(d, 8, 19, 1.6, [255, 120, 80]); disc(d, 24, 19, 1.6, [255, 120, 80]);
+}
+function sign(d, lines, bg, fg, size) {
+  fill(d, [0, 0, 0]); rect(d, 0, 0, N, N, bg); rect(d, 2, 2, N - 4, N - 4, [0, 0, 0]); text(d, lines, fg, size);
+}
+
+const STATIC = [
+  ['愛心', d => { heart(d, 16, 15, 12, [255, 40, 70]); disc(d, 10, 10, 1.6, [255, 190, 200]); }],
+  ['笑臉', d => smiley(d)],
+  ['星星', d => star(d, 16, 17, 15, 6.5, [255, 210, 0])],
+  ['太陽', d => { for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; line(d, 16 + 10 * Math.cos(a), 16 + 10 * Math.sin(a), 16 + 15 * Math.cos(a), 16 + 15 * Math.sin(a), 2, [255, 140, 0]); } disc(d, 16, 16, 8, [255, 210, 0]); }],
+  ['月亮', d => { fill(d, [0, 0, 30]); disc(d, 15, 16, 11, [255, 240, 170]); disc(d, 20, 12, 10, [0, 0, 30]);
+    [[25, 5], [28, 20], [6, 4], [22, 27], [29, 11]].forEach(([x, y]) => px(d, x, y, [255, 255, 255])); star(d, 26, 24, 3, 1.3, [255, 255, 200]); }],
+  ['彩虹', d => { fill(d, [90, 170, 255]); const c = [[255, 0, 0], [255, 128, 0], [255, 230, 0], [0, 200, 0], [0, 120, 255], [140, 0, 255]];
+    c.forEach((col, i) => ring(d, 16, 26, 15 - i * 2, 17 - i * 2, col)); disc(d, 6, 27, 4, [255, 255, 255]); disc(d, 26, 27, 4, [255, 255, 255]); disc(d, 9, 25, 3, [255, 255, 255]); disc(d, 23, 25, 3, [255, 255, 255]); }],
+  ['夕陽', d => { for (let y = 0; y < 20; y++) rect(d, 0, y, N, 1, [255, 60 + y * 6, 40 + y * 3]); disc(d, 16, 20, 7, [255, 230, 120]);
+    for (let y = 20; y < N; y++) rect(d, 0, y, N, 1, [0, 40, 90 + (y - 20) * 4]);
+    [[10, 22, 12], [12, 25, 8], [14, 28, 4]].forEach(([x, y, w]) => rect(d, x, y, w, 1, [255, 200, 120])); }],
+  ['山景', d => { for (let y = 0; y < N; y++) rect(d, 0, y, N, 1, [80 + y * 3, 150 + y * 2, 255]);
+    poly(d, [[-2, 30], [11, 8], [24, 30]], [70, 90, 110]); poly(d, [[11, 8], [8, 13], [14, 13]], [255, 255, 255]);
+    poly(d, [[10, 31], [23, 12], [36, 31]], [50, 70, 90]); poly(d, [[23, 12], [20, 17], [26, 17]], [255, 255, 255]); rect(d, 0, 27, N, 5, [40, 140, 50]); }],
+  ['花', d => { rect(d, 15, 17, 2, 14, [40, 160, 40]); poly(d, [[16, 26], [24, 20], [22, 26]], [60, 190, 60]);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; disc(d, 16 + 6 * Math.cos(a), 12 + 6 * Math.sin(a), 4.2, [255, 110, 170]); } disc(d, 16, 12, 3.5, [255, 210, 0]); }],
+  ['樹', d => { rect(d, 14, 20, 4, 11, [120, 70, 30]); disc(d, 16, 12, 9, [30, 150, 50]); disc(d, 10, 16, 6, [30, 150, 50]); disc(d, 22, 16, 6, [30, 150, 50]);
+    disc(d, 13, 9, 2, [80, 200, 90]); [[11, 14], [20, 11], [18, 18]].forEach(([x, y]) => disc(d, x, y, 1.2, [230, 40, 40])); }],
+  ['房子', d => { fill(d, [100, 180, 255]); rect(d, 0, 28, N, 4, [50, 160, 60]); rect(d, 7, 15, 18, 13, [240, 220, 180]);
+    poly(d, [[4, 16], [16, 5], [28, 16]], [200, 50, 40]); rect(d, 14, 20, 5, 8, [120, 70, 30]); rect(d, 9, 18, 4, 4, [80, 160, 255]); rect(d, 21, 18, 3, 3, [80, 160, 255]); }],
+  ['咖啡', d => { rect(d, 7, 14, 15, 13, [240, 240, 240]); rect(d, 8, 15, 13, 3, [110, 60, 20]); ring(d, 23, 20, 2.5, 4.5, [240, 240, 240], (x) => x >= 22); rect(d, 5, 27, 20, 2, [200, 200, 200]);
+    [[11, 4], [15, 2], [19, 4]].forEach(([x, y]) => { for (let k = 0; k < 8; k++) px(d, x + Math.round(Math.sin(k * .9)), y + k, [180, 180, 180]); }); }],
+  ['音符', d => { disc(d, 10, 24, 4, [0, 200, 255]); disc(d, 23, 21, 4, [0, 200, 255]); rect(d, 13, 6, 2, 18, [0, 200, 255]); rect(d, 26, 4, 2, 17, [0, 200, 255]);
+    poly(d, [[13, 5], [28, 2], [28, 7], [13, 10]], [0, 200, 255]); }],
+  ['貓咪', d => { poly(d, [[5, 4], [13, 10], [6, 15]], [255, 160, 60]); poly(d, [[27, 4], [19, 10], [26, 15]], [255, 160, 60]); disc(d, 16, 18, 12, [255, 160, 60]);
+    poly(d, [[7, 7], [10, 10], [8, 12]], [255, 200, 200]); poly(d, [[25, 7], [22, 10], [24, 12]], [255, 200, 200]);
+    disc(d, 11, 16, 2.4, [40, 40, 40]); disc(d, 21, 16, 2.4, [40, 40, 40]); px(d, 10, 15, [255, 255, 255]); px(d, 20, 15, [255, 255, 255]);
+    poly(d, [[14.5, 20], [17.5, 20], [16, 22]], [255, 100, 130]); [[2, 20, 9, 21], [2, 24, 9, 23], [30, 20, 23, 21], [30, 24, 23, 23]].forEach(([a, b, c2, e]) => line(d, a, b, c2, e, 1, [255, 255, 255])); }],
+  ['打勾', d => { disc(d, 16, 16, 14, [40, 190, 80]); line(d, 8, 16, 14, 22, 3.5, [255, 255, 255]); line(d, 14, 22, 24, 10, 3.5, [255, 255, 255]); }],
+  ['叉叉', d => { disc(d, 16, 16, 14, [230, 50, 50]); line(d, 10, 10, 22, 22, 3.5, [255, 255, 255]); line(d, 22, 10, 10, 22, 3.5, [255, 255, 255]); }],
+  ['早安', d => { fill(d, [255, 170, 0]); text(d, ['早安'], [80, 30, 0], 15); }],
+  ['晚安', d => { fill(d, [10, 10, 50]); text(d, ['晚安'], [255, 240, 170], 15); px(d, 4, 4, [255, 255, 255]); px(d, 27, 6, [255, 255, 255]); px(d, 25, 27, [255, 255, 255]); }],
+  ['加油', d => { fill(d, [220, 30, 40]); text(d, ['加油'], [255, 230, 0], 15); }],
+  ['歡迎光臨', d => sign(d, ['歡迎', '光臨'], [255, 180, 0], [255, 230, 120], 13)],
+  ['營業中', d => sign(d, ['營業', '中'], [0, 200, 80], [120, 255, 160], 13)],
+  ['休息中', d => sign(d, ['休息', '中'], [230, 40, 40], [255, 140, 140], 13)],
+  ['OPEN', d => sign(d, ['OPEN'], [0, 170, 255], [255, 255, 255], 11)],
+  ['LOVE', d => { text(d, ['LO', 'VE'], [255, 60, 120], 15); }],
+].map(([name, draw]) => ({ name, frames: [{ data: (() => { const d = blank(); draw(d); return d; })(), delay: 100 }] }));
+
+function anim(name, count, delay, setup) {
+  return { name, make() { const d = blank(), step = setup(), frames = []; for (let i = 0; i < count; i++) { step(d, i, count); frames.push({ data: d.slice(), delay }); } return frames; } };
+}
+const ANIM = [
+  anim('火焰', 24, 70, () => {
+    const W = N, H = N + 2, heat = new Uint8Array(W * H), R = rng(7), MAX = 36;
+    const pal = Array.from({ length: MAX + 1 }, (_, i) => { const t = i / MAX; return [Math.min(255, t * 3 * 255), Math.max(0, Math.min(255, (t * 3 - 1) * 255)), Math.max(0, Math.min(255, (t * 3 - 2) * 255))]; });
+    for (let x = 0; x < W; x++) heat[(H - 1) * W + x] = MAX;
+    const tick = () => { for (let y = 1; y < H; y++) for (let x = 0; x < W; x++) { const r = (R() * 3) | 0, dst = (y - 1) * W + Math.min(W - 1, Math.max(0, x - r + 1)); heat[dst] = Math.max(0, heat[y * W + x] - (R() < .62 ? 1 : 0) - (r === 2 ? 1 : 0)); } };
+    for (let i = 0; i < 60; i++) tick();
+    return d => { tick(); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) px(d, x, y, pal[heat[y * W + x]]); };
+  }),
+  anim('下雨', 24, 60, () => {
+    const R = rng(3), drops = Array.from({ length: 22 }, () => [R() * N | 0, R() * N | 0, 2 + (R() * 3 | 0)]);
+    return (d, i) => { fill(d, [0, 5, 20]); drops.forEach(([x, y0, len]) => { const y = (y0 + i * 4) % N; for (let k = 0; k < len; k++) px(d, x, y - k, [80 - k * 20, 140 - k * 30, 255 - k * 50]); }); };
+  }),
+  anim('下雪', 32, 90, () => {
+    const R = rng(5), f = Array.from({ length: 26 }, () => [R() * N, R() * N | 0, R() * 6.28]);
+    return (d, i) => { fill(d, [10, 15, 40]); rect(d, 0, 29, N, 3, [230, 240, 255]); f.forEach(([x, y0, p]) => px(d, x + Math.sin(p + i * Math.PI * 2 / 16), (y0 + i) % N, [255, 255, 255])); };
+  }),
+  anim('數位雨', 24, 70, () => {
+    const R = rng(11), cols = Array.from({ length: N }, () => [R() * 48 | 0, R() < .5 ? 2 : 4, 6 + (R() * 8 | 0)]);
+    return (d, i) => { fill(d, [0, 0, 0]); cols.forEach(([y0, sp, len], x) => { const h = (y0 + i * sp) % 48; for (let k = 0; k < len; k++) { const y = h - k; if (y >= 0 && y < N) px(d, x, y, k === 0 ? [200, 255, 200] : [0, 220 * (1 - k / len) + 20 | 0, 0]); } }); };
+  }),
+  anim('星空飛行', 24, 70, () => {
+    const R = rng(9), s = Array.from({ length: 60 }, () => [(R() - .5) * 2, (R() - .5) * 2, R()]);
+    return (d, i, n) => { fill(d, [0, 0, 0]); s.forEach(([x, y, z0]) => { const z = ((z0 - i / n) % 1 + 1) % 1 + .05; const v = Math.min(255, 255 * (1.1 - z)); px(d, 16 + x / z * 8, 16 + y / z * 8, [v, v, v]); }); };
+  }),
+  anim('彩虹波浪', 24, 70, () => (d, i, n) => {
+    const t = i / n * Math.PI * 2;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const v = Math.sin(x / 5 + t) + Math.sin(y / 4 - t) + Math.sin((x + y) / 7 + t) + Math.sin(Math.hypot(x - 16, y - 16) / 4 - t); px(d, x, y, hsv(v / 8 + i / n)); }
+  }),
+  anim('跳動愛心', 16, 70, () => (d, i, n) => { fill(d, [0, 0, 0]); const s = 10 + 2.5 * Math.max(0, Math.sin(i / n * Math.PI * 2)) ** 3; heart(d, 16, 15, s, [255, 30, 60]); disc(d, 16 - s * .45, 15 - s * .45, 1.5, [255, 180, 190]); }),
+  anim('煙火', 32, 70, () => {
+    const R = rng(21), bursts = [0, 11, 21].map(t0 => ({ t0, x: 7 + R() * 18, y: 6 + R() * 12, h: R(), p: Array.from({ length: 18 }, (_, k) => [k / 18 * Math.PI * 2 + R() * .3, .7 + R() * .5]) }));
+    return (d, i, n) => { for (let k = 0; k < d.length; k += 4) { d[k] *= .55; d[k + 1] *= .55; d[k + 2] *= .55; }
+      bursts.forEach(b => { const age = (i - b.t0 + n) % n; if (age < 3) px(d, b.x, N - (N - b.y) * (age + 1) / 3, [255, 220, 150]); else if (age < 14) { const r = (age - 2) * 1.2, a = 1 - (age - 3) / 11;
+        b.p.forEach(([ang, sp]) => addPx(d, b.x + Math.cos(ang) * r * sp, b.y + Math.sin(ang) * r * sp + (age - 3) * .15, hsv(b.h), a)); } }); };
+  }),
+  anim('彩色漩渦', 24, 70, () => (d, i, n) => {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = Math.atan2(y - 15.5, x - 15.5), r = Math.hypot(x - 15.5, y - 15.5); px(d, x, y, hsv(a / (Math.PI * 2) + r / 20 - i / n, 1, Math.min(1, .3 + r / 14))); }
+  }),
+  anim('彈跳球', 24, 50, () => (d, i, n) => {
+    fill(d, [10, 10, 30]); rect(d, 0, 30, N, 2, [80, 80, 120]); const t = i / n, x = 4 + 24 * (t < .5 ? t * 2 : 2 - t * 2), y = 26 - 22 * Math.abs(Math.sin(t * Math.PI * 2));
+    disc(d, x, y, 4, [255, 80, 40]); disc(d, x - 1.3, y - 1.3, 1.2, [255, 200, 170]);
+  }),
+  anim('音樂律動', 24, 80, () => (d, i, n) => {
+    fill(d, [0, 0, 0]); const t = i / n * Math.PI * 2;
+    for (let b = 0; b < 8; b++) { const h = 6 + 22 * Math.abs(Math.sin(t * (1 + b % 3) + b * 1.3) * .6 + Math.sin(t * 2 + b * .7) * .4); for (let y = 0; y < h; y++) rect(d, b * 4, N - 1 - y, 3, 1, hsv(.33 - y / N * .33)); }
+  }),
+  anim('載入中', 16, 60, () => (d, i, n) => {
+    fill(d, [0, 0, 0]); for (let k = 0; k < 10; k++) { const a = (i / n + k / 10) * Math.PI * 2, v = (k + 1) / 10; disc(d, 16 + 10 * Math.cos(a), 16 + 10 * Math.sin(a), 2, [0, 180 * v | 0, 255 * v | 0]); }
+  }),
+  anim('水波', 20, 70, () => (d, i, n) => {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const r = Math.hypot(x - 15.5, y - 15.5), v = (Math.sin(r * .9 - i / n * Math.PI * 2) + 1) / 2; px(d, x, y, [0, 60 + 100 * v | 0, 120 + 135 * v | 0]); }
+  }),
+  anim('心電圖', 32, 50, () => {
+    const wave = Array.from({ length: N }, (_, x) => x === 12 ? -3 : x === 14 ? -12 : x === 15 ? 8 : x === 16 ? 2 : x === 20 || x === 21 ? -2 : 0);
+    return (d, i) => { fill(d, [0, 0, 0]); for (let x = 0; x < N; x++) { const y = 18 + wave[(x + i) % N], y2 = 18 + wave[(x + 1 + i) % N]; for (let yy = Math.min(y, y2); yy <= Math.max(y, y2); yy++) px(d, x, yy, x > 26 ? [180, 255, 180] : [0, 220, 60]); } };
+  }),
+  anim('閃爍星光', 24, 80, () => {
+    const R = rng(13), s = Array.from({ length: 30 }, () => [R() * N | 0, R() * N | 0, R() * 6.28, R()]);
+    return (d, i, n) => { fill(d, [0, 0, 15]); s.forEach(([x, y, p, h]) => { const v = (Math.sin(p + i / n * Math.PI * 4) + 1) / 2; px(d, x, y, h < .7 ? [255 * v, 255 * v, 230 * v] : [255 * v, 200 * v, 80 * v]); if (v > .85) { [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([a, b]) => addPx(d, x + a, y + b, [255, 255, 255], .35)); } }); };
+  }),
+  anim('彩虹邊框', 24, 70, () => {
+    const per = []; for (let x = 0; x < N; x++) per.push([x, 0]); for (let y = 1; y < N; y++) per.push([N - 1, y]); for (let x = N - 2; x >= 0; x--) per.push([x, N - 1]); for (let y = N - 2; y > 0; y--) per.push([0, y]);
+    return (d, i, n) => { fill(d, [0, 0, 0]); per.forEach(([x, y], k) => { const c = hsv(k / per.length - i / n); px(d, x, y, c); const ix = x === 0 ? 1 : x === N - 1 ? N - 2 : x, iy = y === 0 ? 1 : y === N - 1 ? N - 2 : y; px(d, ix, iy, c); }); heart(d, 16, 15.5, 7.5 + Math.sin(i / n * Math.PI * 4) * .8, hsv(-i / n)); };
+  }),
+  anim('眨眼笑臉', 20, 100, () => (d, i) => { fill(d, [0, 0, 0]); smiley(d, i === 14 || i === 15); }),
+  anim('熔岩燈', 24, 80, () => (d, i, n) => {
+    const t = i / n * Math.PI * 2, balls = [[16 + 8 * Math.sin(t), 16 + 10 * Math.cos(t), 6], [16 + 9 * Math.cos(t * 2), 16 + 7 * Math.sin(t), 5], [16 + 6 * Math.sin(t + 2), 16 + 11 * Math.sin(t * 2 + 1), 5.5]];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; balls.forEach(([bx, by, r]) => s += r * r / ((x - bx) ** 2 + (y - by) ** 2 + .5)); px(d, x, y, s > 1 ? [255, Math.min(220, 60 + s * 30) | 0, 0] : [40, 0, 60]); }
+  }),
+];
+
+let libKind = 'static', thumbTimer = null, animCache = new Map(), selected = null;
+function animFrames(item) { if (!animCache.has(item.name)) animCache.set(item.name, item.make()); return animCache.get(item.name); }
+function putFrame(cv, data) { cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data), N, N), 0, 0); }
+function renderLib() {
+  clearInterval(thumbTimer); const grid = $('libGrid'); grid.innerHTML = '';
+  $('libGrid').style.display = libKind === 'mine' ? 'none' : ''; $('mineBox').style.display = libKind === 'mine' ? '' : 'none';
+  if (libKind === 'mine') return;
+  const items = libKind === 'static' ? STATIC : ANIM, live = [];
+  items.forEach(it => {
+    const b = document.createElement('button'); b.className = 'lib-item';
+    const cv = document.createElement('canvas'); cv.width = cv.height = N; cv.className = 'pix';
+    const lab = document.createElement('span'); lab.textContent = it.name; b.append(cv, lab); grid.appendChild(b);
+    const frames = it.frames || animFrames(it); putFrame(cv, frames[0].data);
+    if (frames.length > 1) live.push({ cv, frames, i: 0 });
+    b.onclick = () => { grid.querySelectorAll('.lib-item').forEach(x => x.classList.toggle('sel', x === b)); selectFrames(it.name, frames, !it.frames); };
+  });
+  if (live.length) thumbTimer = setInterval(() => live.forEach(l => { l.i = (l.i + 1) % l.frames.length; putFrame(l.cv, l.frames[l.i].data); }), 90);
+}
+function selectFrames(name, frames, isAnim) {
+  imgSource = null; imgFrames = frames; selected = name; startPreview();
+  $('selName').textContent = name;
+  $('imgInfo').textContent = isAnim ? `動畫，${frames.length} 格` : '靜態圖';
+  $('btnImg').disabled = false; $('btnToDraw').style.display = isAnim ? 'none' : '';
+}
+document.querySelectorAll('#libSeg button').forEach(b => b.onclick = () => {
+  libKind = b.dataset.lib; document.querySelectorAll('#libSeg button').forEach(x => x.classList.toggle('sel', x === b)); renderLib();
+});
+$('btnToDraw').onclick = () => {
+  if (!imgFrames) return; const d = imgFrames[0].data; undoStack.push(pixels.slice());
+  pixels = Array.from({ length: N * N }, (_, i) => '#' + [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]].map(v => v.toString(16).padStart(2, '0')).join(''));
+  paintAll(); store.set('drawing', pixels); document.querySelector('#nav button[data-tab="draw"]').click(); toast('已放到畫布');
+};
+renderLib();
+
 drawTextPreview();
 })();
 </script>
