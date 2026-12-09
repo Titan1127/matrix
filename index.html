@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<title>點陣屏遙控器</title>
+<style>
+  :root{
+    --bg:#111318; --panel:#1b1e26; --panel2:#232733; --line:#2f3442;
+    --text:#e9ebf1; --muted:#9aa1b3; --accent:#7c6cff; --accent2:#4fc3f7;
+    --ok:#3ecf8e; --warn:#ffb020; --bad:#ff5c6c; --r:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+    -webkit-tap-highlight-color:transparent}
+  body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 16px 10px;
+    border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  header h1{font-size:18px;margin:0;flex:1;font-weight:650;letter-spacing:.5px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);flex:none}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  #status{font-size:13px;color:var(--muted)}
+  main{padding:14px 14px 0;max-width:560px;margin:0 auto}
+  section.tab{display:none}
+  section.tab.active{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+  .card h2{font-size:15px;margin:0 0 10px;color:var(--text);font-weight:600}
+  .hint{font-size:12.5px;color:var(--muted);line-height:1.55;margin:6px 0 0}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .row > *{flex:1;min-width:0}
+  input[type=text],input[type=number],select,textarea{
+    width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:10px;padding:11px 12px;font-size:16px;font-family:inherit;outline:none}
+  textarea{min-height:70px;resize:vertical}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+  input[type=color]{width:100%;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:4px}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  button{font-family:inherit;font-size:15px;border:0;border-radius:11px;padding:12px 14px;
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);cursor:pointer}
+  button:active{transform:scale(.98)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button.wide{width:100%}
+  button:disabled{opacity:.45}
+  .check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text);margin:10px 0 0}
+  .check input{width:20px;height:20px;accent-color:var(--accent)}
+  nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#0d0f13;border-top:1px solid var(--line);
+    display:grid;grid-template-columns:repeat(6,1fr);padding-bottom:env(safe-area-inset-bottom)}
+  nav button{background:none;border:0;border-radius:0;color:var(--muted);font-size:11.5px;padding:9px 2px 10px;
+    display:flex;flex-direction:column;align-items:center;gap:3px}
+  nav button .ic{font-size:19px;line-height:1}
+  nav button.active{color:var(--accent2)}
+  canvas.pix{image-rendering:pixelated;background:#000;border-radius:8px;border:1px solid var(--line);display:block}
+  #drawCanvas{width:100%;max-width:420px;aspect-ratio:1;margin:0 auto;touch-action:none}
+  .palette{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:10px}
+  .palette button{padding:0;aspect-ratio:1;border-radius:8px}
+  .palette button.sel{outline:2px solid #fff;outline-offset:1px}
+  .seg{display:flex;gap:6px}
+  .seg button{flex:1;padding:10px 6px;font-size:14px}
+  .seg button.sel{background:var(--accent);border-color:var(--accent);color:#fff}
+  #toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    background:#f1f2f6;color:#111;padding:10px 16px;border-radius:22px;font-size:14px;max-width:88vw;
+    opacity:0;pointer-events:none;transition:opacity .2s;z-index:10;text-align:center}
+  #toast.show{opacity:1}
+  .progress{height:6px;background:var(--panel2);border-radius:4px;overflow:hidden;margin-top:10px;display:none}
+  .progress > div{height:100%;width:0;background:var(--accent2);transition:width .1s}
+  .preview-wrap{display:flex;justify-content:center;margin-top:10px}
+  .big-time{font-size:42px;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:2px;margin:4px 0 2px}
+  .warn{background:#3a2a10;border:1px solid #6b4a12;color:#ffd58a;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55}
+  details summary{cursor:pointer;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>點陣屏遙控器</h1>
+  <span id="status">未連線</span>
+</header>
+
+<main>
+  <div id="noBt" class="warn" style="display:none;margin-bottom:12px">
+    這個瀏覽器不支援 Web Bluetooth。請在 Android 手機上用 <b>Chrome</b> 開啟，並確認網址是 <b>https://</b> 開頭。
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button class="primary" id="btnConnect">連線螢幕</button>
+      <button id="btnDisconnect" disabled>中斷</button>
+    </div>
+    <p class="hint">連線前請先關掉原廠 iDotMatrix APP，並開啟手機藍牙與定位。找不到裝置時，可以到「設定」分頁改用「顯示所有藍牙裝置」。</p>
+  </div>
+
+  <!-- 文字 -->
+  <section class="tab active" id="tab-text">
+    <div class="card">
+      <h2>顯示文字</h2>
+      <textarea id="txt" placeholder="輸入要顯示的文字">Hello 你好</textarea>
+      <div class="row">
+        <div><label>效果</label>
+          <select id="txtMode">
+            <option value="0">靜態</option>
+            <option value="1" selected>向左捲動</option>
+            <option value="2">向右捲動</option>
+            <option value="3">向上捲動</option>
+            <option value="4">向下捲動</option>
+            <option value="5">閃爍</option>
+            <option value="6">呼吸</option>
+            <option value="7">雪花</option>
+            <option value="8">雷射</option>
+          </select></div>
+        <div><label>顏色模式</label>
+          <select id="txtColorMode">
+            <option value="1" selected>自訂顏色</option>
+            <option value="0">白色</option>
+            <option value="2">彩虹 1</option>
+            <option value="3">彩虹 2</option>
+            <option value="4">彩虹 3</option>
+            <option value="5">彩虹 4</option>
+          </select></div>
+      </div>
+      <div class="row">
+        <div><label>文字顏色</label><input type="color" id="txtColor" value="#ff3b30"></div>
+        <div><label>背景</label>
+          <select id="txtBgMode"><option value="0" selected>黑色</option><option value="1">自訂顏色</option></select></div>
+        <div><label>背景顏色</label><input type="color" id="txtBg" value="#000000"></div>
+      </div>
+      <label>速度 <span id="txtSpeedV">95</span></label>
+      <input type="range" id="txtSpeed" min="1" max="100" value="95">
+      <label>字體大小 <span id="txtSizeV">16</span>px</label>
+      <input type="range" id="txtSize" min="10" max="30" value="16">
+      <label class="check"><input type="checkbox" id="txtBold" checked>粗體</label>
+      <label>預覽（每個字 16×32）</label>
+      <div class="preview-wrap" style="overflow-x:auto;justify-content:flex-start"><canvas id="txtPreview" class="pix" height="32"></canvas></div>
+      <div style="height:10px"></div>
+      <button class="primary wide" id="btnText">傳送文字</button>
+    </div>
+  </section>
+
+  <!-- 圖片/GIF -->
+  <section class="tab" id="tab-image">
+    <div class="card">
+      <h2>圖片或 GIF 動畫</h2>
+      <input type="file" id="imgFile" accept="image/*" style="display:none">
+      <button class="wide" id="btnPick">選擇圖片 / GIF</button>
+      <div class="row">
+        <div><label>縮放方式</label>
+          <select id="imgFit"><option value="cover" selected>填滿（裁切）</option><option value="contain">完整顯示（留黑邊）</option><option value="stretch">拉伸</option></select></div>
+        <div><label>平滑縮小</label>
+          <select id="imgSmooth"><option value="1" selected>開（照片）</option><option value="0">關（像素圖）</option></select></div>
+      </div>
+      <div class="preview-wrap"><canvas id="imgPreview" class="pix" width="32" height="32" style="width:192px;height:192px"></canvas></div>
+      <p class="hint" id="imgInfo">尚未選擇檔案</p>
+      <div class="progress" id="imgProg"><div></div></div>
+      <div style="height:10px"></div>
+      <button class="primary wide" id="btnImg" disabled>傳送到螢幕</button>
+    </div>
+  </section>
+
+  <!-- 畫圖 -->
+  <section class="tab" id="tab-draw">
+    <div class="card">
+      <h2>像素畫</h2>
+      <canvas id="drawCanvas" class="pix" width="32" height="32"></canvas>
+      <div class="seg" style="margin-top:10px">
+        <button id="toolPen" class="sel">✏️ 畫筆</button>
+        <button id="toolErase">🧽 橡皮擦</button>
+        <button id="toolFill">🪣 填滿</button>
+      </div>
+      <div class="palette" id="palette"></div>
+      <div class="row" style="margin-top:10px">
+        <div><input type="color" id="drawColor" value="#ff3b30"></div>
+        <button id="btnUndo" style="flex:.6">復原</button>
+        <button id="btnClear" style="flex:.6">清除</button>
+      </div>
+      <label class="check"><input type="checkbox" id="drawLive">即時同步到螢幕（實驗性）</label>
+      <div style="height:10px"></div>
+      <button class="primary wide" id="btnDrawSend">傳送整張圖</button>
+    </div>
+  </section>
+
+  <!-- 時鐘 -->
+  <section class="tab" id="tab-clock">
+    <div class="card">
+      <h2>時鐘</h2>
+      <label>樣式</label>
+      <select id="clkStyle">
+        <option value="0">樣式 0：預設</option>
+        <option value="1">樣式 1：聖誕</option>
+        <option value="2">樣式 2：賽車</option>
+        <option value="3">樣式 3：反白全螢幕</option>
+        <option value="4">樣式 4：沙漏動畫</option>
+        <option value="5">樣式 5：外框 1</option>
+        <option value="6">樣式 6：外框 2</option>
+        <option value="7">樣式 7：外框 3</option>
+      </select>
+      <label>顏色</label><input type="color" id="clkColor" value="#ffffff">
+      <label class="check"><input type="checkbox" id="clk24" checked>24 小時制</label>
+      <label class="check"><input type="checkbox" id="clkDate" checked>顯示日期</label>
+      <label class="check"><input type="checkbox" id="clkSync" checked>同時同步手機時間</label>
+      <div style="height:12px"></div>
+      <button class="primary wide" id="btnClock">顯示時鐘</button>
+      <p class="hint">樣式名稱是社群推測的，實際長相以螢幕為準，可以每個都試試看。</p>
+    </div>
+  </section>
+
+  <!-- 倒數 -->
+  <section class="tab" id="tab-count">
+    <div class="card">
+      <h2>倒數計時</h2>
+      <div class="big-time" id="cdShow">05:00</div>
+      <div class="row">
+        <div><label>分鐘（0–255）</label><input type="number" id="cdMin" min="0" max="255" value="5" inputmode="numeric"></div>
+        <div><label>秒（0–59）</label><input type="number" id="cdSec" min="0" max="59" value="0" inputmode="numeric"></div>
+      </div>
+      <div class="seg" style="margin-top:10px">
+        <button data-q="1">1 分</button><button data-q="3">3 分</button><button data-q="5">5 分</button>
+        <button data-q="10">10 分</button><button data-q="25">25 分</button>
+      </div>
+      <div style="height:12px"></div>
+      <button class="primary wide" id="cdStart">開始倒數</button>
+      <div class="row" style="margin-top:10px">
+        <button id="cdPause">暫停</button>
+        <button id="cdRestart">繼續 / 重新開始</button>
+        <button id="cdStop">停止</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section class="tab" id="tab-set">
+    <div class="card">
+      <h2>亮度與顯示</h2>
+      <label>亮度 <span id="briV">80</span>%</label>
+      <input type="range" id="bri" min="5" max="100" value="80">
+      <div class="row" style="margin-top:12px">
+        <button id="btnOn">開螢幕</button>
+        <button id="btnOff">關螢幕</button>
+      </div>
+      <label class="check"><input type="checkbox" id="flip">畫面上下翻轉</label>
+    </div>
+    <div class="card">
+      <h2>全螢幕純色</h2>
+      <div class="row"><input type="color" id="fillColor" value="#ffffff"><button id="btnFill" style="flex:.6">套用</button></div>
+    </div>
+    <div class="card">
+      <h2>時間</h2>
+      <button class="wide" id="btnTime">同步手機時間到螢幕</button>
+    </div>
+    <div class="card">
+      <h2>連線與傳輸</h2>
+      <label class="check"><input type="checkbox" id="allDevices">連線時顯示所有藍牙裝置</label>
+      <label>每次藍牙寫入大小（位元組）</label>
+      <select id="chunkSize">
+        <option value="20" selected>20（最穩定）</option>
+        <option value="180">180（較快）</option>
+        <option value="244">244（更快）</option>
+        <option value="509">509（最快，可能失敗）</option>
+      </select>
+      <p class="hint">圖片或 GIF 傳到一半失敗、畫面錯亂時，改回 20。</p>
+      <details style="margin-top:10px"><summary>關於</summary>
+        <p class="hint">這個網頁用 Web Bluetooth 直接控制 iDotMatrix 點陣屏，指令格式參考開源專案 python3-idotmatrix-library（derkalle4）。部分效果名稱是推測的。</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<nav id="nav">
+  <button data-tab="text" class="active"><span class="ic">🔤</span>文字</button>
+  <button data-tab="image"><span class="ic">🖼️</span>圖片</button>
+  <button data-tab="draw"><span class="ic">🎨</span>畫圖</button>
+  <button data-tab="clock"><span class="ic">🕒</span>時鐘</button>
+  <button data-tab="count"><span class="ic">⏳</span>倒數</button>
+  <button data-tab="set"><span class="ic">⚙️</span>設定</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const SERVICE = 0x00fa;
+const WRITE_UUID = '0000fa02-0000-1000-8000-00805f9b34fb';
+const SIZE = 32;
+
+/* ---------- small helpers ---------- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let toastTimer;
+function toast(msg, ms = 2200) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('idm_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('idm_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function u16(v) { return [v & 255, (v >>> 8) & 255]; }
+function u32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
+function concat(...parts) {
+  const len = parts.reduce((s, p) => s + p.length, 0); const out = new Uint8Array(len); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+
+/* ---------- Bluetooth ---------- */
+let device = null, writeChar = null, queue = Promise.resolve();
+const hasBt = !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
+if (!hasBt) $('noBt').style.display = 'block';
+
+function setConnected(on, name) {
+  $('dot').classList.toggle('on', on);
+  $('status').textContent = on ? (name || '已連線') : '未連線';
+  $('btnDisconnect').disabled = !on;
+  $('btnConnect').textContent = on ? '重新連線' : '連線螢幕';
+}
+
+async function connect() {
+  if (!hasBt) { toast('這個瀏覽器不支援藍牙，請用 Android Chrome'); return; }
+  try {
+    const opts = $('allDevices').checked
+      ? { acceptAllDevices: true, optionalServices: [SERVICE] }
+      : { filters: [{ namePrefix: 'IDM' }, { services: [SERVICE] }], optionalServices: [SERVICE] };
+    device = await navigator.bluetooth.requestDevice(opts);
+    device.addEventListener('gattserverdisconnected', () => { writeChar = null; setConnected(false); toast('螢幕已中斷連線'); });
+    await openGatt();
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') return; // user cancelled
+    console.error(e); toast('連線失敗：' + (e.message || e));
+  }
+}
+async function openGatt() {
+  $('status').textContent = '連線中…';
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SERVICE);
+  writeChar = await svc.getCharacteristic(WRITE_UUID);
+  setConnected(true, device.name);
+  store.set('connectedOnce', true);
+  toast('已連線：' + (device.name || '螢幕'));
+}
+async function disconnect() { if (device && device.gatt.connected) device.gatt.disconnect(); }
+
+async function ensureConnected() {
+  if (writeChar && device && device.gatt.connected) return true;
+  if (device) { try { await openGatt(); return true; } catch (e) { console.error(e); } }
+  toast('請先按「連線螢幕」'); return false;
+}
+
+async function rawWrite(bytes, onProgress) {
+  const chunk = parseInt($('chunkSize').value, 10) || 20;
+  const noResp = writeChar.properties.writeWithoutResponse;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    const part = bytes.slice(i, i + chunk);
+    if (noResp && writeChar.writeValueWithoutResponse) await writeChar.writeValueWithoutResponse(part);
+    else if (writeChar.writeValueWithResponse) await writeChar.writeValueWithResponse(part);
+    else await writeChar.writeValue(part);
+    if (noResp) await sleep(12);
+    if (onProgress) onProgress(Math.min(1, (i + chunk) / bytes.length));
+  }
+}
+/* send one or more packets, serialized so commands never interleave */
+function send(packets, onProgress) {
+  const list = Array.isArray(packets) ? packets : [packets];
+  const job = queue.then(async () => {
+    if (!(await ensureConnected())) return false;
+    const total = list.reduce((s, p) => s + p.length, 0); let done = 0;
+    for (const p of list) {
+      const bytes = p instanceof Uint8Array ? p : new Uint8Array(p);
+      await rawWrite(bytes, f => onProgress && onProgress((done + f * bytes.length) / total));
+      done += bytes.length;
+      if (list.length > 1) await sleep(30);
+    }
+    return true;
+  }).catch(e => { console.error(e); toast('傳送失敗：' + (e.message || e)); return false; });
+  queue = job.then(() => {}, () => {});
+  return job;
+}
+
+/* ---------- Commands (from python3-idotmatrix-library) ---------- */
+const CMD = {
+  brightness: p => [5, 0, 4, 128, Math.max(5, Math.min(100, p))],
+  screenOn: () => [5, 0, 7, 1, 1],
+  screenOff: () => [5, 0, 7, 1, 0],
+  flip: on => [5, 0, 6, 128, on ? 1 : 0],
+  setTime: d => [11, 0, 1, 128, d.getFullYear() % 100, d.getMonth() + 1, d.getDate(),
+    d.getDay() === 0 ? 7 : d.getDay(), d.getHours(), d.getMinutes(), d.getSeconds()],
+  clock: (style, date, h24, [r, g, b]) => [8, 0, 6, 1, (style & 7) | (date ? 128 : 0) | (h24 ? 64 : 0), r, g, b],
+  countdown: (mode, min, sec) => [7, 0, 8, 128, mode, Math.max(0, Math.min(255, min)), Math.max(0, Math.min(59, sec))],
+  fullColor: ([r, g, b]) => [7, 0, 2, 2, r, g, b],
+  diyMode: on => [5, 0, 4, 1, on ? 1 : 0],
+  pixel: ([r, g, b], x, y) => [10, 0, 5, 1, 0, r, g, b, x, y],
+};
+
+function imagePackets(png) {          // static image (PNG) upload
+  const CH = 4096, chunks = [];
+  for (let i = 0; i < png.length; i += CH) chunks.push(png.slice(i, i + CH));
+  const idk = (png.length + chunks.length) & 0xFFFF;
+  return chunks.map((c, i) => concat(new Uint8Array([...u16(idk), 0, 0, i ? 2 : 0, ...u32(png.length)]), c));
+}
+function gifPackets(gif) {            // animated GIF upload
+  const CH = 4096, crc = crc32(gif), out = [];
+  for (let i = 0, n = 0; i < gif.length; i += CH, n++) {
+    const c = gif.slice(i, i + CH);
+    out.push(concat(new Uint8Array([...u16(c.length + 16), 1, 0, n ? 2 : 0, ...u32(gif.length), ...u32(crc), 5, 0, 13]), c));
+  }
+  return out;
+}
+
+/* ---------- Text ---------- */
+const glyphCanvas = document.createElement('canvas'); glyphCanvas.width = 16; glyphCanvas.height = 32;
+const gctx = glyphCanvas.getContext('2d', { willReadFrequently: true });
+function glyphBits(ch, size, bold) {
+  gctx.fillStyle = '#000'; gctx.fillRect(0, 0, 16, 32);
+  gctx.fillStyle = '#fff'; gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
+  gctx.font = `${bold ? 'bold ' : ''}${size}px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
+  gctx.fillText(ch, 8, 16.5);
+  const d = gctx.getImageData(0, 0, 16, 32).data, bits = new Uint8Array(64);
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) {
+    if (d[(y * 16 + x) * 4] > 110) bits[y * 2 + (x >> 3)] |= 1 << (x & 7);
+  }
+  return bits;
+}
+function textPacket(text, o) {
+  const chars = Array.from(text).slice(0, 900);
+  const sep = new Uint8Array([5, 255, 255, 255]);
+  const bitmaps = concat(...chars.flatMap(c => [sep, glyphBits(c, o.size, o.bold)]));
+  const meta = new Uint8Array([...u16(chars.length), 0, 1, o.mode, o.speed, o.colorMode, ...o.color, o.bgMode, ...o.bg]);
+  const payload = concat(meta, bitmaps);
+  const header = new Uint8Array([...u16(payload.length + 16), 3, 0, 0, ...u32(payload.length), ...u32(crc32(payload)), 0, 0, 12]);
+  return concat(header, payload);
+}
+function textOpts() {
+  return {
+    mode: +$('txtMode').value, speed: +$('txtSpeed').value, colorMode: +$('txtColorMode').value,
+    color: hexToRgb($('txtColor').value), bgMode: +$('txtBgMode').value, bg: hexToRgb($('txtBg').value),
+    size: +$('txtSize').value, bold: $('txtBold').checked
+  };
+}
+function drawTextPreview() {
+  const chars = Array.from($('txt').value || ' ').slice(0, 40);
+  const o = textOpts(), cv = $('txtPreview'), w = chars.length * 16;
+  cv.width = w; cv.height = 32; cv.style.width = (w * 4) + 'px'; cv.style.height = '128px';
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(w, 32);
+  const fg = o.colorMode === 0 ? [255, 255, 255] : o.color, bg = o.bgMode ? o.bg : [0, 0, 0];
+  chars.forEach((c, i) => {
+    const b = glyphBits(c, o.size, o.bold);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) {
+      const on = b[y * 2 + (x >> 3)] & (1 << (x & 7)), p = (y * w + i * 16 + x) * 4, col = on ? fg : bg;
+      img.data[p] = col[0]; img.data[p + 1] = col[1]; img.data[p + 2] = col[2]; img.data[p + 3] = 255;
+    }
+  });
+  ctx.putImageData(img, 0, 0);
+}
+['txt', 'txtSize', 'txtBold', 'txtColor', 'txtBg', 'txtBgMode', 'txtColorMode'].forEach(id => $(id).addEventListener('input', () => {
+  $('txtSizeV').textContent = $('txtSize').value; drawTextPreview();
+}));
+$('txtSpeed').addEventListener('input', () => $('txtSpeedV').textContent = $('txtSpeed').value);
+$('btnText').onclick = async () => {
+  const t = $('txt').value; if (!t.trim()) { toast('請輸入文字'); return; }
+  if (await send(textPacket(t, textOpts()))) toast('文字已傳送');
+};
+
+/* ---------- Image / GIF ---------- */
+let imgFrames = null; // [{data:Uint8ClampedArray(32*32*4), delay(ms)}]
+let imgSource = null; // {type:'gif'|'still', bitmapFrames:[{img, delay}]}
+function drawFit(ctx, src, sw, sh) {
+  const fit = $('imgFit').value; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.imageSmoothingEnabled = $('imgSmooth').value === '1'; ctx.imageSmoothingQuality = 'high';
+  if (fit === 'stretch') { ctx.drawImage(src, 0, 0, SIZE, SIZE); return; }
+  const s = fit === 'cover' ? Math.max(SIZE / sw, SIZE / sh) : Math.min(SIZE / sw, SIZE / sh);
+  const w = sw * s, h = sh * s; ctx.drawImage(src, (SIZE - w) / 2, (SIZE - h) / 2, w, h);
+}
+function renderFrames() {
+  if (!imgSource) return;
+  const cv = document.createElement('canvas'); cv.width = cv.height = SIZE;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  imgFrames = imgSource.frames.map(f => { drawFit(ctx, f.img, f.w, f.h); return { data: ctx.getImageData(0, 0, SIZE, SIZE).data, delay: f.delay }; });
+  startPreview();
+}
+let previewTimer = null;
+function startPreview() {
+  clearTimeout(previewTimer);
+  const ctx = $('imgPreview').getContext('2d'); let i = 0;
+  const step = () => {
+    const f = imgFrames[i]; ctx.putImageData(new ImageData(new Uint8ClampedArray(f.data), SIZE, SIZE), 0, 0);
+    if (imgFrames.length > 1) { i = (i + 1) % imgFrames.length; previewTimer = setTimeout(step, Math.max(20, f.delay)); }
+  };
+  step();
+}
+$('btnPick').onclick = () => $('imgFile').click();
+$('imgFile').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return; e.target.value = '';
+  try {
+    $('imgInfo').textContent = '讀取中…';
+    if (file.type === 'image/gif' && 'ImageDecoder' in window) {
+      const dec = new ImageDecoder({ data: await file.arrayBuffer(), type: 'image/gif' });
+      await dec.tracks.ready; const n = Math.min(dec.tracks.selectedTrack.frameCount, 120); const frames = [];
+      for (let i = 0; i < n; i++) {
+        const { image } = await dec.decode({ frameIndex: i });
+        const bmp = await createImageBitmap(image);
+        frames.push({ img: bmp, w: image.displayWidth, h: image.displayHeight, delay: Math.max(20, Math.round((image.duration || 100000) / 1000)) });
+        image.close();
+      }
+      imgSource = { type: frames.length > 1 ? 'gif' : 'still', frames };
+    } else {
+      const bmp = await createImageBitmap(file);
+      imgSource = { type: 'still', frames: [{ img: bmp, w: bmp.width, h: bmp.height, delay: 100 }] };
+      if (file.type === 'image/gif') toast('這個瀏覽器無法讀取 GIF 動畫，只會傳第一格');
+    }
+    renderFrames();
+    $('imgInfo').textContent = imgSource.type === 'gif' ? `GIF 動畫，${imgSource.frames.length} 格` : '靜態圖片';
+    $('btnImg').disabled = false;
+  } catch (err) { console.error(err); $('imgInfo').textContent = '無法讀取這個檔案'; }
+};
+['imgFit', 'imgSmooth'].forEach(id => $(id).addEventListener('change', renderFrames));
+
+function canvasPng(data) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = SIZE;
+  cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data), SIZE, SIZE), 0, 0);
+  return new Promise(res => cv.toBlob(async b => res(new Uint8Array(await b.arrayBuffer())), 'image/png'));
+}
+async function sendStill(data, prog) {
+  const png = await canvasPng(data);
+  return send([new Uint8Array(CMD.diyMode(true)), ...imagePackets(png)], prog);
+}
+$('btnImg').onclick = async () => {
+  if (!imgFrames) return;
+  const bar = $('imgProg'); bar.style.display = 'block'; const fill = bar.firstElementChild; fill.style.width = '0';
+  const prog = f => fill.style.width = (f * 100).toFixed(1) + '%';
+  $('btnImg').disabled = true;
+  let ok;
+  if (imgFrames.length > 1) ok = await send(gifPackets(encodeGif(imgFrames, SIZE)), prog);
+  else ok = await sendStill(imgFrames[0].data, prog);
+  $('btnImg').disabled = false;
+  if (ok) toast(imgFrames.length > 1 ? 'GIF 已傳送' : '圖片已傳送');
+  setTimeout(() => bar.style.display = 'none', 800);
+};
+
+/* ---------- Minimal GIF89a encoder ---------- */
+function encodeGif(frames, size) {
+  const out = []; const w = b => out.push(b); const ws = s => { for (const c of s) w(c.charCodeAt(0)); };
+  const w16 = v => { w(v & 255); w((v >> 8) & 255); };
+  ws('GIF89a'); w16(size); w16(size); w(0); w(0); w(0);
+  w(0x21); w(0xFF); w(11); ws('NETSCAPE2.0'); w(3); w(1); w16(0); w(0);
+  for (const f of frames) {
+    const { palette, indices } = quantize(f.data);
+    let bits = 1; while ((1 << bits) < palette.length) bits++; bits = Math.max(1, bits);
+    const delayCs = Math.max(2, Math.round(f.delay / 10));
+    w(0x21); w(0xF9); w(4); w(2 << 2); w16(delayCs); w(0); w(0);
+    w(0x2C); w16(0); w16(0); w16(size); w16(size); w(0x80 | (bits - 1));
+    for (let i = 0; i < (1 << bits); i++) { const c = palette[i] || [0, 0, 0]; w(c[0]); w(c[1]); w(c[2]); }
+    const minCode = Math.max(2, bits); w(minCode);
+    const lz = lzw(indices, minCode);
+    for (let i = 0; i < lz.length; i += 255) { const blk = lz.slice(i, i + 255); w(blk.length); for (const b of blk) w(b); }
+    w(0);
+  }
+  w(0x3B);
+  return new Uint8Array(out);
+}
+function quantize(data) {
+  const n = data.length / 4;
+  const build = mask => {
+    const map = new Map(), palette = [], indices = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = data[i * 4 + 3] / 255;
+      const r = Math.round(data[i * 4] * a) & mask[0], g = Math.round(data[i * 4 + 1] * a) & mask[1], b = Math.round(data[i * 4 + 2] * a) & mask[2];
+      const k = (r << 16) | (g << 8) | b; let idx = map.get(k);
+      if (idx === undefined) { if (palette.length >= 256) return null; idx = palette.length; map.set(k, idx); palette.push([r, g, b]); }
+      indices[i] = idx;
+    }
+    return { palette, indices };
+  };
+  return build([255, 255, 255]) || build([0xF8, 0xF8, 0xF0]) || build([0xF0, 0xF0, 0xE0]) || build([0xE0, 0xE0, 0xC0]);
+}
+function lzw(indices, minCode) {
+  const clear = 1 << minCode, eoi = clear + 1, bytes = [];
+  let codeSize = minCode + 1, next = eoi + 1, dict = new Map(), cur = 0, curBits = 0;
+  const out = code => { cur |= code << curBits; curBits += codeSize; while (curBits >= 8) { bytes.push(cur & 255); cur >>>= 8; curBits -= 8; } };
+  out(clear);
+  let prefix = indices[0];
+  for (let i = 1; i < indices.length; i++) {
+    const k = indices[i], key = prefix * 4096 + k, hit = dict.get(key);
+    if (hit !== undefined) { prefix = hit; continue; }
+    out(prefix);
+    if (next < 4096) { dict.set(key, next++); if (next > (1 << codeSize) && codeSize < 12) codeSize++; }
+    else { out(clear); dict = new Map(); codeSize = minCode + 1; next = eoi + 1; }
+    prefix = k;
+  }
+  out(prefix); out(eoi);
+  if (curBits > 0) bytes.push(cur & 255);
+  return bytes;
+}
+
+/* ---------- Drawing ---------- */
+const dcv = $('drawCanvas'), dctx = dcv.getContext('2d', { willReadFrequently: true });
+const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#007aff', '#af52de', '#ff2d55',
+  '#ffffff', '#8e8e93', '#5ac8fa', '#a2845e', '#ff6f91', '#7cfc00', '#1e90ff', '#000000'];
+let tool = 'pen', drawColor = '#ff3b30', undoStack = [], painting = false, lastCell = null;
+let pixels = store.get('drawing', null);
+pixels = pixels && pixels.length === SIZE * SIZE ? pixels : new Array(SIZE * SIZE).fill('#000000');
+function paintAll() { pixels.forEach((c, i) => { dctx.fillStyle = c; dctx.fillRect(i % SIZE, (i / SIZE) | 0, 1, 1); }); }
+paintAll();
+const pal = $('palette');
+COLORS.forEach(c => {
+  const b = document.createElement('button'); b.style.background = c; b.onclick = () => selectColor(c, b); pal.appendChild(b);
+});
+function selectColor(c, btn) {
+  drawColor = c; $('drawColor').value = c;
+  pal.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === btn));
+  if (tool === 'erase') setTool('pen');
+}
+pal.firstChild.classList.add('sel');
+$('drawColor').oninput = e => selectColor(e.target.value, null);
+function setTool(t) { tool = t; ['Pen', 'Erase', 'Fill'].forEach(n => $('tool' + n).classList.toggle('sel', t === n.toLowerCase())); }
+$('toolPen').onclick = () => setTool('pen'); $('toolErase').onclick = () => setTool('erase'); $('toolFill').onclick = () => setTool('fill');
+function cellOf(e) {
+  const r = dcv.getBoundingClientRect();
+  return [Math.floor((e.clientX - r.left) / r.width * SIZE), Math.floor((e.clientY - r.top) / r.height * SIZE)];
+}
+function setPx(x, y, c) {
+  if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
+  const i = y * SIZE + x; if (pixels[i] === c) return;
+  pixels[i] = c; dctx.fillStyle = c; dctx.fillRect(x, y, 1, 1);
+  if ($('drawLive').checked && writeChar) send(CMD.pixel(hexToRgb(c), x, y));
+}
+function line(x0, y0, x1, y1, c) {
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let err = dx + dy;
+  for (;;) { setPx(x0, y0, c); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err; if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; } }
+}
+function flood(x, y, c) {
+  const target = pixels[y * SIZE + x]; if (target === c) return; const st = [[x, y]];
+  while (st.length) { const [a, b] = st.pop(); if (a < 0 || b < 0 || a >= SIZE || b >= SIZE || pixels[b * SIZE + a] !== target) continue;
+    setPx(a, b, c); st.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]); }
+}
+dcv.addEventListener('pointerdown', e => {
+  e.preventDefault(); dcv.setPointerCapture(e.pointerId);
+  undoStack.push(pixels.slice()); if (undoStack.length > 30) undoStack.shift();
+  const [x, y] = cellOf(e), c = tool === 'erase' ? '#000000' : drawColor;
+  if (tool === 'fill') { flood(x, y, c); store.set('drawing', pixels); return; }
+  painting = true; lastCell = [x, y]; setPx(x, y, c);
+});
+dcv.addEventListener('pointermove', e => {
+  if (!painting) return; const [x, y] = cellOf(e), c = tool === 'erase' ? '#000000' : drawColor;
+  line(lastCell[0], lastCell[1], x, y, c); lastCell = [x, y];
+});
+const endPaint = () => { if (painting) { painting = false; store.set('drawing', pixels); } };
+dcv.addEventListener('pointerup', endPaint); dcv.addEventListener('pointercancel', endPaint);
+$('btnUndo').onclick = () => { if (undoStack.length) { pixels = undoStack.pop(); paintAll(); store.set('drawing', pixels); } };
+$('btnClear').onclick = () => { undoStack.push(pixels.slice()); pixels.fill('#000000'); paintAll(); store.set('drawing', pixels); };
+$('drawLive').onchange = e => { if (e.target.checked) send(CMD.diyMode(true)); };
+$('btnDrawSend').onclick = async () => {
+  if (await sendStill(dctx.getImageData(0, 0, SIZE, SIZE).data)) toast('圖已傳送');
+};
+
+/* ---------- Clock ---------- */
+$('btnClock').onclick = async () => {
+  const pk = [];
+  if ($('clkSync').checked) pk.push(new Uint8Array(CMD.setTime(new Date())));
+  pk.push(new Uint8Array(CMD.clock(+$('clkStyle').value, $('clkDate').checked, $('clk24').checked, hexToRgb($('clkColor').value))));
+  if (await send(pk)) toast('時鐘已設定');
+};
+
+/* ---------- Countdown ---------- */
+function cdVals() {
+  let m = parseInt($('cdMin').value, 10) || 0, s = parseInt($('cdSec').value, 10) || 0;
+  m = Math.max(0, Math.min(255, m)); s = Math.max(0, Math.min(59, s)); return [m, s];
+}
+function cdShow() { const [m, s] = cdVals(); $('cdShow').textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0'); }
+['cdMin', 'cdSec'].forEach(id => $(id).addEventListener('input', cdShow));
+document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('cdMin').value = b.dataset.q; $('cdSec').value = 0; cdShow(); });
+$('cdStart').onclick = async () => {
+  const [m, s] = cdVals(); if (m === 0 && s === 0) { toast('請設定時間'); return; }
+  store.set('cd', [m, s]);
+  if (await send(CMD.countdown(1, m, s))) toast('開始倒數');
+};
+$('cdPause').onclick = async () => { const [m, s] = cdVals(); if (await send(CMD.countdown(2, m, s))) toast('已暫停'); };
+$('cdRestart').onclick = async () => { const [m, s] = cdVals(); if (await send(CMD.countdown(3, m, s))) toast('繼續'); };
+$('cdStop').onclick = async () => { const [m, s] = cdVals(); if (await send(CMD.countdown(0, m, s))) toast('已停止'); };
+const savedCd = store.get('cd', null); if (savedCd) { $('cdMin').value = savedCd[0]; $('cdSec').value = savedCd[1]; } cdShow();
+
+/* ---------- Settings ---------- */
+let briTimer;
+$('bri').value = store.get('bri', 80); $('briV').textContent = $('bri').value;
+$('bri').addEventListener('input', () => {
+  $('briV').textContent = $('bri').value; clearTimeout(briTimer);
+  briTimer = setTimeout(() => { store.set('bri', +$('bri').value); if (writeChar) send(CMD.brightness(+$('bri').value)); }, 200);
+});
+$('btnOn').onclick = () => send(CMD.screenOn());
+$('btnOff').onclick = () => send(CMD.screenOff());
+$('flip').onchange = e => send(CMD.flip(e.target.checked));
+$('btnFill').onclick = () => send(CMD.fullColor(hexToRgb($('fillColor').value)));
+$('btnTime').onclick = async () => { if (await send(CMD.setTime(new Date()))) toast('時間已同步'); };
+$('chunkSize').value = String(store.get('chunk', 20));
+$('chunkSize').onchange = e => store.set('chunk', +e.target.value);
+$('allDevices').checked = store.get('allDevices', false);
+$('allDevices').onchange = e => store.set('allDevices', e.target.checked);
+
+/* ---------- Tabs & connect buttons ---------- */
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
+  window.scrollTo({ top: 0 });
+});
+$('btnConnect').onclick = connect;
+$('btnDisconnect').onclick = disconnect;
+drawTextPreview();
+})();
+</script>
+</body>
+</html>
