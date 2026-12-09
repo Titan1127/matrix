@@ -286,6 +286,8 @@
         <button id="btnOff">關螢幕</button>
       </div>
       <label class="check"><input type="checkbox" id="flip">畫面上下翻轉</label>
+      <button class="wide" id="btnReset" style="margin-top:12px">重置螢幕（畫面卡住時用）</button>
+      <p class="hint">會讓螢幕回到預設狀態並重播開機動畫，不會清掉這個網頁的設定。</p>
     </div>
     <div class="card">
       <h2>全螢幕純色</h2>
@@ -340,6 +342,13 @@
         <option value="509">509（最快，可能失敗）</option>
       </select>
       <p class="hint">圖片或 GIF 傳到一半失敗、畫面錯亂時，改回 20。</p>
+      <label>靜態圖傳送方式</label>
+      <select id="stillMode">
+        <option value="raw" selected>照片模式・RGB（建議）</option>
+        <option value="png">照片模式・PNG</option>
+        <option value="diy">DIY 模式（舊版韌體）</option>
+      </select>
+      <p class="hint">靜態圖、畫圖、測試圖傳了沒反應時，換一種方式試試。</p>
       <details style="margin-top:10px"><summary>關於</summary>
         <p class="hint">這個網頁用 Web Bluetooth 直接控制 iDotMatrix 點陣屏，指令格式參考開源專案 python3-idotmatrix-library（derkalle4）。部分效果名稱是推測的。</p>
       </details>
@@ -388,7 +397,16 @@ function concat(...parts) {
 }
 
 /* ---------- Bluetooth ---------- */
-let device = null, writeChar = null, queue = Promise.resolve();
+let device = null, writeChar = null, notifyChar = null, queue = Promise.resolve(), ackWaiter = null;
+function onNotify(e) {
+  const v = new Uint8Array(e.target.value.buffer);
+  if (ackWaiter && v.length >= 5 && v[0] === 5 && v[1] === 0 && v[2] === ackWaiter.type) {
+    const w = ackWaiter; ackWaiter = null; clearTimeout(w.t); w.res(v[4]);
+  }
+}
+function expectAck(type, ms = 5000) {
+  return new Promise(res => { ackWaiter = { type, res, t: setTimeout(() => { ackWaiter = null; res(-1); }, ms) }; });
+}
 const hasBt = !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
 if (!hasBt) $('noBt').style.display = 'block';
 
@@ -418,6 +436,11 @@ async function openGatt() {
   const server = await device.gatt.connect();
   const svc = await server.getPrimaryService(SERVICE);
   writeChar = await svc.getCharacteristic(WRITE_UUID);
+  notifyChar = null;
+  try {
+    const nc = await svc.getCharacteristic('0000fa03-0000-1000-8000-00805f9b34fb');
+    await nc.startNotifications(); nc.addEventListener('characteristicvaluechanged', onNotify); notifyChar = nc;
+  } catch (e) { console.warn('notify unavailable', e); }
   setConnected(true, device.name);
   store.set('connectedOnce', true);
   toast('已連線：' + (device.name || '螢幕'));
@@ -448,13 +471,21 @@ function send(packets, onProgress) {
   const list = isSingle ? [packets] : packets;
   const job = queue.then(async () => {
     if (!(await ensureConnected())) return false;
-    const total = list.reduce((s, p) => s + p.length, 0); let done = 0;
-    for (const p of list) {
-      const bytes = p instanceof Uint8Array ? p : new Uint8Array(p);
+    const norm = list.map(p => p && p.data ? p : { data: p instanceof Uint8Array ? p : new Uint8Array(p) });
+    const total = norm.reduce((s, p) => s + p.data.length, 0); let done = 0;
+    for (const p of norm) {
+      const bytes = p.data;
+      const ack = p.ack && notifyChar ? expectAck(p.ack) : null;
       await rawWrite(bytes, f => onProgress && onProgress((done + f * bytes.length) / total));
       done += bytes.length;
-      if (list.length > 1) await sleep(30);
+      if (ack) {
+        const st = await ack;
+        if (st === 0) throw new Error('螢幕拒絕接收（請按「重置螢幕」後再試）');
+        if (st === 3) break;
+      } else if (p.ack) await sleep(400);
+      else if (norm.length > 1) await sleep(30);
     }
+    if (onProgress) onProgress(1);
     return true;
   }).catch(e => { console.error(e); toast('傳送失敗：' + (e.message || e)); return false; });
   queue = job.then(() => {}, () => {});
@@ -481,23 +512,27 @@ let diyOn = false;
 function sendShow(packets, onProgress) {
   const list = (Array.isArray(packets) && !(typeof packets[0] === 'number')) ? packets : [packets];
   diyOn = false;
-  return send([new Uint8Array(CMD.diyMode(false)), ...list.map(p => p instanceof Uint8Array ? p : new Uint8Array(p))], onProgress);
+  return send([new Uint8Array(CMD.diyMode(false)), ...list.map(p => (p instanceof Uint8Array || (p && p.data)) ? p : new Uint8Array(p))], onProgress);
 }
 
-function imagePackets(png) {          // static image (PNG) upload
-  const CH = 4096, chunks = [];
-  for (let i = 0; i < png.length; i += CH) chunks.push(png.slice(i, i + CH));
-  const idk = (png.length + chunks.length) & 0xFFFF;
-  return chunks.map((c, i) => concat(new Uint8Array([...u16(idk), 0, 0, i ? 2 : 0, ...u32(png.length)]), c));
-}
-function gifPackets(gif) {            // animated GIF upload
-  const CH = 4096, crc = crc32(gif), out = [];
-  for (let i = 0, n = 0; i < gif.length; i += CH, n++) {
-    const c = gif.slice(i, i + CH);
-    out.push(concat(new Uint8Array([...u16(c.length + 16), 1, 0, n ? 2 : 0, ...u32(gif.length), ...u32(crc), 5, 0, 13]), c));
+function mediaPackets(data, type) {   // type 1 = GIF, 2 = photo; index 13 = show now
+  const CH = 4096, crc = crc32(data), out = [];
+  for (let i = 0, n = 0; i < data.length; i += CH, n++) {
+    const c = data.slice(i, i + CH);
+    out.push({ data: concat(new Uint8Array([...u16(c.length + 16), type, 0, n ? 2 : 0, ...u32(data.length), ...u32(crc), 5, 0, 13]), c), ack: type });
   }
   return out;
 }
+const gifPackets = gif => mediaPackets(gif, 1);
+function diyRawPackets(rgb) {         // older DIY-mode upload, raw RGB
+  const CH = 4096, out = [];
+  for (let i = 0, n = 0; i < rgb.length; i += CH, n++) {
+    const c = rgb.slice(i, i + CH);
+    out.push(concat(new Uint8Array([...u16(c.length + 9), 0, 0, n ? 2 : 0, ...u32(rgb.length)]), c));
+  }
+  return out;
+}
+function rgbaToRgb(d) { const o = new Uint8Array(SIZE * SIZE * 3); for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { o[j] = d[i]; o[j + 1] = d[i + 1]; o[j + 2] = d[i + 2]; } return o; }
 
 /* ---------- Text ---------- */
 const glyphCanvas = document.createElement('canvas'); glyphCanvas.width = 16; glyphCanvas.height = 32;
@@ -615,9 +650,10 @@ function canvasPng(data) {
   return new Promise(res => cv.toBlob(async b => res(new Uint8Array(await b.arrayBuffer())), 'image/png'));
 }
 async function sendStill(data, prog) {
-  const png = await canvasPng(ccData(data));
-  diyOn = true;
-  return send([new Uint8Array(CMD.diyMode(true)), ...imagePackets(png)], prog);
+  const fixed = ccData(data), mode = $('stillMode').value;
+  if (mode === 'png') return sendShow(mediaPackets(await canvasPng(fixed), 2), prog);
+  if (mode === 'diy') { diyOn = true; return send([new Uint8Array(CMD.diyMode(true)), ...diyRawPackets(rgbaToRgb(fixed))], prog); }
+  return sendShow(mediaPackets(rgbaToRgb(fixed), 2), prog);
 }
 $('btnImg').onclick = async () => {
   if (!imgFrames) return;
@@ -640,7 +676,7 @@ function encodeGif(frames, size) {
   w(0x21); w(0xFF); w(11); ws('NETSCAPE2.0'); w(3); w(1); w16(0); w(0);
   for (const f of frames) {
     const { palette, indices } = quantize(f.data);
-    let bits = 1; while ((1 << bits) < palette.length) bits++; bits = Math.max(1, bits);
+    const bits = 8; // device needs full 256-entry color tables
     const delayCs = Math.max(2, Math.round(f.delay / 10));
     w(0x21); w(0xF9); w(4); w(2 << 2); w16(delayCs); w(0); w(0);
     w(0x2C); w16(0); w16(0); w16(size); w16(size); w(0x80 | (bits - 1));
@@ -802,8 +838,11 @@ $('btnOn').onclick = () => send(CMD.screenOn());
 $('btnOff').onclick = () => send(CMD.screenOff());
 $('flip').onchange = e => send(CMD.flip(e.target.checked));
 $('btnFill').onclick = () => sendShow(CMD.fullColor(ccColor(hexToRgb($('fillColor').value))));
+$('btnReset').onclick = async () => { diyOn = false; if (await send([new Uint8Array([5, 0, 4, 1, 0]), new Uint8Array([4, 0, 3, 128]), new Uint8Array([5, 0, 4, 128, 80])])) toast('已重置，等開機動畫跑完再操作'); };
 $('btnTime').onclick = async () => { if (await send(CMD.setTime(new Date()))) toast('時間已同步'); };
 $('chunkSize').value = String(store.get('chunk', 20));
+$('stillMode').value = store.get('stillMode', 'raw');
+$('stillMode').onchange = e => store.set('stillMode', e.target.value);
 $('chunkSize').onchange = e => store.set('chunk', +e.target.value);
 $('allDevices').checked = store.get('allDevices', false);
 $('allDevices').onchange = e => store.set('allDevices', e.target.checked);
