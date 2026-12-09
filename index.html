@@ -558,11 +558,12 @@ const CMD = {
   scoreboard: (a, b) => [8, 0, 10, 128, a & 255, (a >> 8) & 255, b & 255, (b >> 8) & 255],
 };
 /* DIY mode must be left before the screen can show anything else (text, GIF, clock, countdown, scoreboard…) */
-let diyOn = false;
+let diyOn = true; // unknown at start, so the first content command leaves DIY once
 function sendShow(packets, onProgress) {
   const list = (Array.isArray(packets) && !(typeof packets[0] === 'number')) ? packets : [packets];
+  const pre = diyOn ? [new Uint8Array(CMD.diyMode(false))] : [];
   diyOn = false;
-  return send([new Uint8Array(CMD.diyMode(false)), ...list.map(p => (p instanceof Uint8Array || (p && p.data)) ? p : new Uint8Array(p))], onProgress);
+  return send([...pre, ...list.map(p => (p instanceof Uint8Array || (p && p.data)) ? p : new Uint8Array(p))], onProgress);
 }
 
 function mediaPackets(data, type) {   // type 1 = GIF, 2 = photo; index 13 = show now
@@ -727,7 +728,7 @@ function encodeGif(frames, size) {
   for (const f of frames) {
     const { palette, indices } = quantize(f.data);
     const bits = 8; // device needs full 256-entry color tables
-    const delayCs = Math.max(2, Math.round(f.delay / 10));
+    const delayCs = Math.min(65535, Math.max(2, Math.round(f.delay / 10)));
     w(0x21); w(0xF9); w(4); w(2 << 2); w16(delayCs); w(0); w(0);
     w(0x2C); w16(0); w16(0); w16(size); w16(size); w(0x80 | (bits - 1));
     for (let i = 0; i < (1 << bits); i++) { const c = palette[i] || [0, 0, 0]; w(c[0]); w(c[1]); w(c[2]); }
@@ -1350,15 +1351,22 @@ async function dcRoll() {
   const result = rollVals();
   if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
   // phone preview tumbles by itself; the screen gets a few tumbling frames, then the result
-  let spin = true; (async () => { while (spin) { dcShow(diceFrame(rollVals(), true)); await sleep(80); } })();
+  // the whole roll goes to the screen as ONE GIF: tumbling frames, then the result held for ~11 minutes
+  const tumble = []; let prev = null;
+  for (let i = 0; i < 8; i++) { let v; do { v = rollVals(); } while (prev && v.join() === prev); prev = v.join(); tumble.push(v); }
+  const frames = tumble.map((v, i) => ({ data: diceFrame(v, true), delay: 70 + i * 15 }));
+  frames.push({ data: diceFrame(result, false), delay: 655000 });
   const connected = writeChar && device && device.gatt.connected;
-  if (connected && $('dcAnim').checked) { for (let i = 0; i < 4; i++) await sendStill(diceFrame(rollVals(), true)); }
-  else await sleep(700);
-  spin = false; await sleep(90);
+  let spin = true; (async () => { let i = 0; while (spin) { dcShow(frames[i % 8].data); i++; await sleep(80); } })();
+  if (connected) {
+    if ($('dcAnim').checked) await sendShow(gifPackets(encodeGif(frames.map(f => ({ data: ccData(f.data), delay: f.delay })), SIZE)));
+    else await sendStill(frames[8].data);
+  } else await sleep(700);
+  spin = false;
+  if (connected && $('dcAnim').checked) for (let i = 0; i < 8; i++) { dcShow(frames[i].data); await sleep(frames[i].delay); } // follow the screen's tumble
   dcVals = result; dcShow(diceFrame(result, false));
   $('dcSum').textContent = result.length > 1 ? `${result.join(' + ')} = ${result.reduce((a, b) => a + b, 0)}` : String(result[0]);
   dcHist.unshift(result); dcHist = dcHist.slice(0, 30); store.set('dcHist', dcHist); dcRenderHist();
-  if (connected) await sendStill(diceFrame(result, false));
   dcBusy = false; $('dcRoll').disabled = false;
 }
 $('dcRoll').onclick = dcRoll; $('dcPreview').onclick = dcRoll;
