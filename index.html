@@ -47,7 +47,7 @@
   .check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text);margin:10px 0 0}
   .check input{width:20px;height:20px;accent-color:var(--accent)}
   nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#0d0f13;border-top:1px solid var(--line);
-    display:grid;grid-template-columns:repeat(6,1fr);padding-bottom:env(safe-area-inset-bottom)}
+    display:grid;grid-template-columns:repeat(7,1fr);padding-bottom:env(safe-area-inset-bottom)}
   nav button{background:none;border:0;border-radius:0;color:var(--muted);font-size:11.5px;padding:9px 2px 10px;
     display:flex;flex-direction:column;align-items:center;gap:3px}
   nav button .ic{font-size:19px;line-height:1}
@@ -69,6 +69,10 @@
   .preview-wrap{display:flex;justify-content:center;margin-top:10px}
   .big-time{font-size:42px;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:2px;margin:4px 0 2px}
   .warn{background:#3a2a10;border:1px solid #6b4a12;color:#ffd58a;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.55}
+  .team{text-align:center}
+  .team input{text-align:center}
+  .score{font-size:64px;font-weight:700;font-variant-numeric:tabular-nums;margin:8px 0}
+  button.big{font-size:22px;padding:16px}
   details summary{cursor:pointer;color:var(--muted);font-size:13px}
 </style>
 </head>
@@ -228,6 +232,33 @@
     </div>
   </section>
 
+  <!-- 記分板 -->
+  <section class="tab" id="tab-score">
+    <div class="card">
+      <h2>記分板</h2>
+      <div class="row" style="align-items:stretch">
+        <div class="team">
+          <input type="text" id="sbNameA" value="主隊" aria-label="左邊隊名">
+          <div class="score" id="sbA">0</div>
+          <button class="primary wide big" data-sb="a" data-d="1">＋1</button>
+          <div class="row" style="margin-top:8px"><button data-sb="a" data-d="-1">−1</button><button data-sb="a" data-d="2">＋2</button><button data-sb="a" data-d="3">＋3</button></div>
+        </div>
+        <div class="team">
+          <input type="text" id="sbNameB" value="客隊" aria-label="右邊隊名">
+          <div class="score" id="sbB">0</div>
+          <button class="primary wide big" data-sb="b" data-d="1">＋1</button>
+          <div class="row" style="margin-top:8px"><button data-sb="b" data-d="-1">−1</button><button data-sb="b" data-d="2">＋2</button><button data-sb="b" data-d="3">＋3</button></div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="sbSwap">左右交換</button>
+        <button id="sbReset">歸零</button>
+        <button id="sbSend">重新顯示</button>
+      </div>
+      <p class="hint">每按一次分數就會同步到螢幕。分數範圍 0–999；隊名只顯示在手機上，螢幕只會顯示數字。</p>
+    </div>
+  </section>
+
   <!-- 設定 -->
   <section class="tab" id="tab-set">
     <div class="card">
@@ -272,6 +303,7 @@
   <button data-tab="draw"><span class="ic">🎨</span>畫圖</button>
   <button data-tab="clock"><span class="ic">🕒</span>時鐘</button>
   <button data-tab="count"><span class="ic">⏳</span>倒數</button>
+  <button data-tab="score"><span class="ic">🏆</span>記分</button>
   <button data-tab="set"><span class="ic">⚙️</span>設定</button>
 </nav>
 <div id="toast"></div>
@@ -362,7 +394,8 @@ async function rawWrite(bytes, onProgress) {
 }
 /* send one or more packets, serialized so commands never interleave */
 function send(packets, onProgress) {
-  const list = Array.isArray(packets) ? packets : [packets];
+  const isSingle = !Array.isArray(packets) || typeof packets[0] === 'number';
+  const list = isSingle ? [packets] : packets;
   const job = queue.then(async () => {
     if (!(await ensureConnected())) return false;
     const total = list.reduce((s, p) => s + p.length, 0); let done = 0;
@@ -391,7 +424,15 @@ const CMD = {
   fullColor: ([r, g, b]) => [7, 0, 2, 2, r, g, b],
   diyMode: on => [5, 0, 4, 1, on ? 1 : 0],
   pixel: ([r, g, b], x, y) => [10, 0, 5, 1, 0, r, g, b, x, y],
+  scoreboard: (a, b) => [8, 0, 10, 128, a & 255, (a >> 8) & 255, b & 255, (b >> 8) & 255],
 };
+/* DIY mode must be left before the screen can show anything else (text, GIF, clock, countdown, scoreboard…) */
+let diyOn = false;
+function sendShow(packets, onProgress) {
+  const list = (Array.isArray(packets) && !(typeof packets[0] === 'number')) ? packets : [packets];
+  diyOn = false;
+  return send([new Uint8Array(CMD.diyMode(false)), ...list.map(p => p instanceof Uint8Array ? p : new Uint8Array(p))], onProgress);
+}
 
 function imagePackets(png) {          // static image (PNG) upload
   const CH = 4096, chunks = [];
@@ -459,7 +500,7 @@ function drawTextPreview() {
 $('txtSpeed').addEventListener('input', () => $('txtSpeedV').textContent = $('txtSpeed').value);
 $('btnText').onclick = async () => {
   const t = $('txt').value; if (!t.trim()) { toast('請輸入文字'); return; }
-  if (await send(textPacket(t, textOpts()))) toast('文字已傳送');
+  if (await sendShow(textPacket(t, textOpts()))) toast('文字已傳送');
 };
 
 /* ---------- Image / GIF ---------- */
@@ -523,6 +564,7 @@ function canvasPng(data) {
 }
 async function sendStill(data, prog) {
   const png = await canvasPng(data);
+  diyOn = true;
   return send([new Uint8Array(CMD.diyMode(true)), ...imagePackets(png)], prog);
 }
 $('btnImg').onclick = async () => {
@@ -531,7 +573,7 @@ $('btnImg').onclick = async () => {
   const prog = f => fill.style.width = (f * 100).toFixed(1) + '%';
   $('btnImg').disabled = true;
   let ok;
-  if (imgFrames.length > 1) ok = await send(gifPackets(encodeGif(imgFrames, SIZE)), prog);
+  if (imgFrames.length > 1) ok = await sendShow(gifPackets(encodeGif(imgFrames, SIZE)), prog);
   else ok = await sendStill(imgFrames[0].data, prog);
   $('btnImg').disabled = false;
   if (ok) toast(imgFrames.length > 1 ? 'GIF 已傳送' : '圖片已傳送');
@@ -623,7 +665,7 @@ function setPx(x, y, c) {
   if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return;
   const i = y * SIZE + x; if (pixels[i] === c) return;
   pixels[i] = c; dctx.fillStyle = c; dctx.fillRect(x, y, 1, 1);
-  if ($('drawLive').checked && writeChar) send(CMD.pixel(hexToRgb(c), x, y));
+  if ($('drawLive').checked && writeChar) { if (!diyOn) { diyOn = true; send(CMD.diyMode(true)); } send(CMD.pixel(hexToRgb(c), x, y)); }
 }
 function line(x0, y0, x1, y1, c) {
   const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let err = dx + dy;
@@ -649,7 +691,7 @@ const endPaint = () => { if (painting) { painting = false; store.set('drawing', 
 dcv.addEventListener('pointerup', endPaint); dcv.addEventListener('pointercancel', endPaint);
 $('btnUndo').onclick = () => { if (undoStack.length) { pixels = undoStack.pop(); paintAll(); store.set('drawing', pixels); } };
 $('btnClear').onclick = () => { undoStack.push(pixels.slice()); pixels.fill('#000000'); paintAll(); store.set('drawing', pixels); };
-$('drawLive').onchange = e => { if (e.target.checked) send(CMD.diyMode(true)); };
+$('drawLive').onchange = e => { if (e.target.checked) { diyOn = true; send(CMD.diyMode(true)); } };
 $('btnDrawSend').onclick = async () => {
   if (await sendStill(dctx.getImageData(0, 0, SIZE, SIZE).data)) toast('圖已傳送');
 };
@@ -659,7 +701,7 @@ $('btnClock').onclick = async () => {
   const pk = [];
   if ($('clkSync').checked) pk.push(new Uint8Array(CMD.setTime(new Date())));
   pk.push(new Uint8Array(CMD.clock(+$('clkStyle').value, $('clkDate').checked, $('clk24').checked, hexToRgb($('clkColor').value))));
-  if (await send(pk)) toast('時鐘已設定');
+  if (await sendShow(pk)) toast('時鐘已設定');
 };
 
 /* ---------- Countdown ---------- */
@@ -673,12 +715,29 @@ document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('cdMin'
 $('cdStart').onclick = async () => {
   const [m, s] = cdVals(); if (m === 0 && s === 0) { toast('請設定時間'); return; }
   store.set('cd', [m, s]);
-  if (await send(CMD.countdown(1, m, s))) toast('開始倒數');
+  if (await sendShow(CMD.countdown(1, m, s))) toast('開始倒數');
 };
-$('cdPause').onclick = async () => { const [m, s] = cdVals(); if (await send(CMD.countdown(2, m, s))) toast('已暫停'); };
-$('cdRestart').onclick = async () => { const [m, s] = cdVals(); if (await send(CMD.countdown(3, m, s))) toast('繼續'); };
-$('cdStop').onclick = async () => { const [m, s] = cdVals(); if (await send(CMD.countdown(0, m, s))) toast('已停止'); };
+$('cdPause').onclick = async () => { const [m, s] = cdVals(); if (await sendShow(CMD.countdown(2, m, s))) toast('已暫停'); };
+$('cdRestart').onclick = async () => { const [m, s] = cdVals(); if (await sendShow(CMD.countdown(3, m, s))) toast('繼續'); };
+$('cdStop').onclick = async () => { const [m, s] = cdVals(); if (await sendShow(CMD.countdown(0, m, s))) toast('已停止'); };
 const savedCd = store.get('cd', null); if (savedCd) { $('cdMin').value = savedCd[0]; $('cdSec').value = savedCd[1]; } cdShow();
+
+/* ---------- Scoreboard ---------- */
+let sb = store.get('sb', { a: 0, b: 0, na: '主隊', nb: '客隊' }), sbTimer;
+function sbRender(push) {
+  $('sbA').textContent = sb.a; $('sbB').textContent = sb.b;
+  $('sbNameA').value = sb.na; $('sbNameB').value = sb.nb; store.set('sb', sb);
+  if (push) { clearTimeout(sbTimer); sbTimer = setTimeout(() => sendShow(CMD.scoreboard(sb.a, sb.b)), 120); }
+}
+document.querySelectorAll('[data-sb]').forEach(b => b.onclick = () => {
+  const k = b.dataset.sb; sb[k] = Math.max(0, Math.min(999, sb[k] + parseInt(b.dataset.d, 10))); sbRender(true);
+});
+$('sbSwap').onclick = () => { sb = { a: sb.b, b: sb.a, na: sb.nb, nb: sb.na }; sbRender(true); };
+$('sbReset').onclick = () => { sb.a = 0; sb.b = 0; sbRender(true); };
+$('sbSend').onclick = () => sbRender(true);
+$('sbNameA').oninput = e => { sb.na = e.target.value; store.set('sb', sb); };
+$('sbNameB').oninput = e => { sb.nb = e.target.value; store.set('sb', sb); };
+sbRender(false);
 
 /* ---------- Settings ---------- */
 let briTimer;
@@ -690,7 +749,7 @@ $('bri').addEventListener('input', () => {
 $('btnOn').onclick = () => send(CMD.screenOn());
 $('btnOff').onclick = () => send(CMD.screenOff());
 $('flip').onchange = e => send(CMD.flip(e.target.checked));
-$('btnFill').onclick = () => send(CMD.fullColor(hexToRgb($('fillColor').value)));
+$('btnFill').onclick = () => sendShow(CMD.fullColor(hexToRgb($('fillColor').value)));
 $('btnTime').onclick = async () => { if (await send(CMD.setTime(new Date()))) toast('時間已同步'); };
 $('chunkSize').value = String(store.get('chunk', 20));
 $('chunkSize').onchange = e => store.set('chunk', +e.target.value);
