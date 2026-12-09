@@ -248,6 +248,28 @@
     </div>
   </section>
 
+  <!-- 音樂律動 -->
+  <section class="tab" id="tab-music">
+    <div class="card">
+      <h2>音樂律動</h2>
+      <div class="preview-wrap"><canvas id="muPreview" class="pix" width="32" height="32" style="width:192px;height:192px"></canvas></div>
+      <p class="hint" id="muInfo" style="text-align:center">用手機麥克風收音，把手機放在喇叭旁邊</p>
+      <label>樣式</label>
+      <div class="seg" id="muStyle">
+        <button data-s="bars" class="sel">彩色柱</button>
+        <button data-s="mirror">對稱柱</button>
+        <button data-s="wave">波形</button>
+        <button data-s="ring">脈動圓</button>
+      </div>
+      <label>靈敏度 <span id="muGainV">100</span>%</label>
+      <input type="range" id="muGain" min="30" max="300" step="10" value="100">
+      <label class="check"><input type="checkbox" id="muPeak" checked>顯示峰值點</label>
+      <div style="height:12px"></div>
+      <button class="primary wide" id="muStart">開始</button>
+      <p class="hint">每一格畫面都要經過藍牙傳送，螢幕上大約每秒 3～6 格，會比手機預覽慢一點。到「設定」把傳輸大小調成 244 會比較順。第一次使用會詢問麥克風權限。</p>
+    </div>
+  </section>
+
   <!-- 記分板 -->
   <section class="tab" id="tab-score">
     <div class="card">
@@ -361,8 +383,8 @@
   <button data-tab="image"><span class="ic">🖼️</span>圖庫</button>
   <button data-tab="draw"><span class="ic">🎨</span>畫圖</button>
   <button data-tab="clock"><span class="ic">🕒</span>時鐘</button>
-  <button data-tab="count"><span class="ic">⏳</span>倒數</button>
-  <button data-tab="score"><span class="ic">🏆</span>記分</button>
+  <button data-tab="count"><span class="ic">⏳</span>計時記分</button>
+  <button data-tab="music"><span class="ic">🎵</span>律動</button>
   <button data-tab="set"><span class="ic">⚙️</span>設定</button>
 </nav>
 <div id="toast"></div>
@@ -850,7 +872,8 @@ $('allDevices').onchange = e => store.set('allDevices', e.target.checked);
 /* ---------- Tabs & connect buttons ---------- */
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('active', x === b));
-  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
+  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab || (b.dataset.tab === 'count' && s.id === 'tab-score')));
+  if (b.dataset.tab !== 'music' && mu) muStop();
   window.scrollTo({ top: 0 });
 });
 $('btnConnect').onclick = connect;
@@ -1130,6 +1153,104 @@ $('btnToDraw').onclick = () => {
   paintAll(); store.set('drawing', pixels); document.querySelector('#nav button[data-tab="draw"]').click(); toast('已放到畫布');
 };
 renderLib();
+
+/* ---------- Music visualizer (phone mic → frames streamed as photos) ---------- */
+let mu = null, muStyle = store.get('muStyle', 'bars');
+const muCtx = $('muPreview').getContext('2d');
+document.querySelectorAll('#muStyle button').forEach(b => {
+  b.classList.toggle('sel', b.dataset.s === muStyle);
+  b.onclick = () => { muStyle = b.dataset.s; store.set('muStyle', muStyle); document.querySelectorAll('#muStyle button').forEach(x => x.classList.toggle('sel', x === b)); };
+});
+$('muGain').value = store.get('muGain', 100); $('muGainV').textContent = $('muGain').value;
+$('muGain').oninput = e => { $('muGainV').textContent = e.target.value; store.set('muGain', +e.target.value); };
+
+function muBands(freq, n, sampleRate) {
+  const out = new Float32Array(n), nyq = sampleRate / 2, lo = 50, hi = Math.min(10000, nyq);
+  for (let b = 0; b < n; b++) {
+    const f0 = lo * Math.pow(hi / lo, b / n), f1 = lo * Math.pow(hi / lo, (b + 1) / n);
+    let i0 = Math.floor(f0 / nyq * freq.length), i1 = Math.max(i0 + 1, Math.ceil(f1 / nyq * freq.length)), m = 0;
+    for (let i = i0; i < i1 && i < freq.length; i++) m = Math.max(m, freq[i]);
+    out[b] = m / 255;
+  }
+  return out;
+}
+function muFrame(st) {
+  const d = blank(), g = (+$('muGain').value) / 100;
+  st.an.getByteFrequencyData(st.freq);
+  const lift = v => Math.max(0, Math.min(1, (v - 0.25) / 0.75 * g));
+  if (muStyle === 'bars' || muStyle === 'mirror') {
+    const n = 16, bands = muBands(st.freq, n, st.ac.sampleRate);
+    for (let b = 0; b < n; b++) {
+      const v = lift(bands[b]); st.level[b] = Math.max(v, st.level[b] * 0.75);
+      const h = Math.round(st.level[b] * (muStyle === 'mirror' ? 16 : 31));
+      if (h >= st.peak[b]) { st.peak[b] = h; st.peakHold[b] = 4; } else if (st.peakHold[b]-- <= 0) st.peak[b] = Math.max(0, st.peak[b] - 1);
+      for (let y = 0; y < h; y++) {
+        if (muStyle === 'bars') { const c = hsv(0.33 - y / 31 * 0.36); px(d, b * 2, 31 - y, c); px(d, b * 2 + 1, 31 - y, c); }
+        else { const c = hsv(b / n + st.t * 0.01); [15 - y, 16 + y].forEach(yy => { px(d, b * 2, yy, c); px(d, b * 2 + 1, yy, c); }); }
+      }
+      if ($('muPeak').checked && st.peak[b] > 0) {
+        if (muStyle === 'bars') { px(d, b * 2, 31 - st.peak[b], [255, 255, 255]); px(d, b * 2 + 1, 31 - st.peak[b], [255, 255, 255]); }
+        else { const p = Math.min(15, st.peak[b]); [15 - p, 16 + p].forEach(yy => { px(d, b * 2, yy, [255, 255, 255]); px(d, b * 2 + 1, yy, [255, 255, 255]); }); }
+      }
+    }
+  } else if (muStyle === 'wave') {
+    st.an.getByteTimeDomainData(st.wave);
+    const step = st.wave.length / N; let prev = null;
+    for (let x = 0; x < N; x++) {
+      let s = 0; for (let k = 0; k < step; k++) s += st.wave[(x * step + k) | 0];
+      const v = (s / step - 128) / 128 * g * 3, y = Math.max(0, Math.min(31, Math.round(15.5 - v * 15)));
+      const c = hsv(x / N + st.t * 0.01);
+      if (prev !== null) for (let yy = Math.min(prev, y); yy <= Math.max(prev, y); yy++) px(d, x, yy, c); else px(d, x, y, c);
+      prev = y;
+    }
+  } else {
+    const bands = muBands(st.freq, 8, st.ac.sampleRate); const bass = lift((bands[0] + bands[1]) / 2), mid = lift((bands[3] + bands[4] + bands[5]) / 3);
+    st.level[0] = Math.max(bass, st.level[0] * 0.8); st.level[1] = Math.max(mid, st.level[1] * 0.8);
+    const r = 3 + st.level[0] * 11, hue = st.t * 0.01;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const q = Math.hypot(x + .5 - 16, y + .5 - 16);
+      if (q <= r) px(d, x, y, hsv(hue + q / 30, 1, 0.5 + 0.5 * (1 - q / (r + 1))));
+      else if (Math.abs(q - r - 3 - st.level[1] * 6) < 1) px(d, x, y, hsv(hue + 0.5));
+    }
+  }
+  st.t++;
+  return d;
+}
+async function muStart() {
+  if (mu) return muStop();
+  if (!(await ensureConnected())) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser();
+    an.fftSize = 1024; an.smoothingTimeConstant = 0.55; ac.createMediaStreamSource(stream).connect(an);
+    mu = { stream, ac, an, freq: new Uint8Array(an.frequencyBinCount), wave: new Uint8Array(an.fftSize), level: new Float32Array(16), peak: new Int16Array(16), peakHold: new Int16Array(16), t: 0, running: true, frames: 0, since: performance.now(), wake: null };
+    try { mu.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+    $('muStart').textContent = '停止'; $('muInfo').textContent = '收音中…';
+    const st = mu;
+    const draw = () => { if (!st.running) return; st.last = muFrame(st); muCtx.putImageData(new ImageData(new Uint8ClampedArray(st.last), N, N), 0, 0); requestAnimationFrame(draw); };
+    draw();
+    await send(CMD.diyMode(false)); diyOn = false;
+    while (st.running) {
+      if (!writeChar) { await sleep(300); continue; }
+      const rgb = rgbaToRgb(ccData(st.last));
+      const ok = await send(mediaPackets(rgb, 2));
+      if (!ok) { await sleep(500); continue; }
+      st.frames++;
+      const sec = (performance.now() - st.since) / 1000;
+      if (sec > 2) { $('muInfo').textContent = `螢幕更新約每秒 ${(st.frames / sec).toFixed(1)} 格`; st.frames = 0; st.since = performance.now(); }
+    }
+  } catch (e) {
+    console.error(e); toast(e && e.name === 'NotAllowedError' ? '需要允許麥克風權限才能使用' : '無法啟動麥克風：' + (e.message || e)); muStop();
+  }
+}
+function muStop() {
+  if (!mu) return; mu.running = false;
+  try { mu.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  try { mu.ac.close(); } catch (e) {}
+  try { mu.wake && mu.wake.release(); } catch (e) {}
+  mu = null; $('muStart').textContent = '開始'; $('muInfo').textContent = '已停止';
+}
+$('muStart').onclick = muStart;
 
 drawTextPreview();
 })();
