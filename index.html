@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#111318">
 <title>點陣屏遙控器</title>
 <style>
+  @font-face{font-family:"Cubic11";font-display:block;
+    src:url("Cubic_11.woff2") format("woff2"),url("https://cdn.jsdelivr.net/gh/ACh-K/Cubic-11@main/fonts/web/Cubic_11.woff2") format("woff2")}
   :root{
     --bg:#111318; --panel:#1b1e26; --panel2:#232733; --line:#2f3442;
     --text:#e9ebf1; --muted:#9aa1b3; --accent:#7c6cff; --accent2:#4fc3f7;
@@ -136,10 +138,16 @@
       </div>
       <label>速度 <span id="txtSpeedV">95</span></label>
       <input type="range" id="txtSpeed" min="1" max="100" value="95">
-      <label>字體大小 <span id="txtSizeV">16</span>px</label>
-      <input type="range" id="txtSize" min="10" max="30" value="16">
-      <label class="check"><input type="checkbox" id="txtBold" checked>粗體</label>
-      <label>預覽（每個字 16×32）</label>
+      <label>字型</label>
+      <select id="txtFont">
+        <option value="pixel" selected>像素字（俐方體 11 號，最清楚）</option>
+        <option value="pixel2">像素字（大，放大 2 倍）</option>
+        <option value="thin">黑體・細</option>
+        <option value="bold">黑體・粗</option>
+      </select>
+      <div id="txtSizeBox"><label>字高 <span id="txtSizeV">16</span> 像素（32 = 一個字佔滿整個螢幕）</label>
+      <input type="range" id="txtSize" min="10" max="32" value="16"></div>
+      <label>預覽（放大後較寬的字會自動佔兩格）</label>
       <div class="preview-wrap" style="overflow-x:auto;justify-content:flex-start"><canvas id="txtPreview" class="pix" height="32"></canvas></div>
       <div style="height:10px"></div>
       <button class="primary wide" id="btnText">傳送文字</button>
@@ -400,7 +408,7 @@
       </select>
       <p class="hint">靜態圖、畫圖、測試圖傳了沒反應時，換一種方式試試。</p>
       <details style="margin-top:10px"><summary>關於</summary>
-        <p class="hint">這個網頁用 Web Bluetooth 直接控制 iDotMatrix 點陣屏，指令格式參考開源專案 python3-idotmatrix-library（derkalle4）。部分效果名稱是推測的。</p>
+        <p class="hint">這個網頁用 Web Bluetooth 直接控制 iDotMatrix 點陣屏，指令格式參考開源專案 python3-idotmatrix-library（derkalle4）。部分效果名稱是推測的。像素字使用「俐方體 11 號」（Cubic 11，SIL Open Font License 1.1）。</p>
       </details>
     </div>
   </section>
@@ -588,22 +596,58 @@ function rgbaToRgb(d) { const o = new Uint8Array(SIZE * SIZE * 3); for (let i = 
 /* ---------- Text ---------- */
 const glyphCanvas = document.createElement('canvas'); glyphCanvas.width = 16; glyphCanvas.height = 32;
 const gctx = glyphCanvas.getContext('2d', { willReadFrequently: true });
-function glyphBits(ch, size, bold) {
-  gctx.fillStyle = '#000'; gctx.fillRect(0, 0, 16, 32);
-  gctx.fillStyle = '#fff'; gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
-  gctx.font = `${bold ? 'bold ' : ''}${size}px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
-  gctx.fillText(ch, 8, 16.5);
-  const d = gctx.getImageData(0, 0, 16, 32).data, bits = new Uint8Array(64);
-  for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) {
-    if (d[(y * 16 + x) * 4] > 110) bits[y * 2 + (x >> 3)] |= 1 << (x & 7);
+let pixelOK = false;
+const pixelFontReady = (document.fonts ? document.fonts.load('11px Cubic11', '早安Aa') : Promise.resolve([]))
+  .then(f => { pixelOK = f.length > 0 && document.fonts.check('11px Cubic11'); return pixelOK; }).catch(() => false);
+const SANS = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
+/* Render one character into 16×32 cells. Wide or enlarged characters take two cells (32 px = full screen width),
+   and anything still too big is shrunk to fit, so nothing gets cut off. */
+const cellCanvas = document.createElement('canvas'); cellCanvas.width = 32; cellCanvas.height = 32;
+const cctx = cellCanvas.getContext('2d', { willReadFrequently: true });
+const fontScale = {};
+function glyphCells(ch, size, style) {
+  if ((style === 'pixel' || style === 'pixel2') && !pixelOK) style = 'thin';
+  const on = new Uint8Array(32 * 32); let W = 16;
+  cctx.fillStyle = '#000'; cctx.fillRect(0, 0, 32, 32); cctx.fillStyle = '#fff';
+  if (style === 'pixel' || style === 'pixel2') {
+    cctx.font = '11px Cubic11'; cctx.textAlign = 'left'; cctx.textBaseline = 'top';
+    const w = Math.ceil(cctx.measureText(ch).width);
+    cctx.fillText(ch, 0, 0);
+    const src = cctx.getImageData(0, 0, 16, 16).data, k = style === 'pixel2' ? 2 : 1, gh = 12 * k;
+    W = w * k > 16 ? 32 : 16;
+    const x0 = Math.floor((W - w * k) / 2), y0 = Math.floor((32 - gh) / 2) + (k === 1 ? 0 : 1);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (src[(y * 16 + x) * 4] > 100)
+      for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const X = x0 + x * k + b, Y = y0 + y * k + a; if (X >= 0 && X < W && Y >= 0 && Y < 32) on[Y * 32 + X] = 1; }
+  } else {
+    // `size` = the height a Chinese character's ink should have; 32 = one character fills the whole 32×32 screen
+    const key = style; if (!fontScale[key]) { cctx.font = `${style === 'bold' ? 'bold ' : ''}100px ${SANS}`; const r = cctx.measureText('國');
+      fontScale[key] = 100 / Math.max(r.actualBoundingBoxAscent + r.actualBoundingBoxDescent, r.actualBoundingBoxLeft + r.actualBoundingBoxRight); }
+    let s = Math.max(6, Math.floor(Math.min(32, size) * fontScale[key])), m, w, hgt;
+    const measure = () => { cctx.font = `${style === 'bold' ? 'bold ' : ''}${s}px ${SANS}`; m = cctx.measureText(ch);
+      w = Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight); hgt = Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent); };
+    measure();
+    while ((w > 32 || hgt > 32 || (size <= 16 && w > 16)) && s > 6) { s--; measure(); }
+    W = w > 16 ? 32 : 16;
+    if (w > 0 && hgt > 0) {
+      cctx.textAlign = 'left'; cctx.textBaseline = 'alphabetic';
+      cctx.fillText(ch, Math.round((W - w) / 2 + m.actualBoundingBoxLeft), Math.round((32 - hgt) / 2 + m.actualBoundingBoxAscent));
+      const thr = style === 'thin' ? 165 : 110, src = cctx.getImageData(0, 0, 32, 32).data;
+      for (let i = 0; i < 32 * 32; i++) if (src[i * 4] > thr && (i % 32) < W) on[i] = 1;
+    }
   }
-  return bits;
+  const cells = [];
+  for (let c = 0; c < W / 16; c++) {
+    const bits = new Uint8Array(64);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) if (on[y * 32 + c * 16 + x]) bits[y * 2 + (x >> 3)] |= 1 << (x & 7);
+    cells.push(bits);
+  }
+  return cells;
 }
 function textPacket(text, o) {
-  const chars = Array.from(text).slice(0, 900);
+  const cells = Array.from(text).flatMap(c => glyphCells(c, o.size, o.font)).slice(0, 900);
   const sep = new Uint8Array([5, 255, 255, 255]);
-  const bitmaps = concat(...chars.flatMap(c => [sep, glyphBits(c, o.size, o.bold)]));
-  const meta = new Uint8Array([...u16(chars.length), 0, 1, o.mode, o.speed, o.colorMode, ...o.color, o.bgMode, ...o.bg]);
+  const bitmaps = concat(...cells.flatMap(b => [sep, b]));
+  const meta = new Uint8Array([...u16(cells.length), 0, 1, o.mode, o.speed, o.colorMode, ...o.color, o.bgMode, ...o.bg]);
   const payload = concat(meta, bitmaps);
   const header = new Uint8Array([...u16(payload.length + 16), 3, 0, 0, ...u32(payload.length), ...u32(crc32(payload)), 0, 0, 12]);
   return concat(header, payload);
@@ -612,17 +656,16 @@ function textOpts() {
   return {
     mode: +$('txtMode').value, speed: +$('txtSpeed').value, colorMode: +$('txtColorMode').value,
     color: hexToRgb($('txtColor').value), bgMode: +$('txtBgMode').value, bg: hexToRgb($('txtBg').value),
-    size: +$('txtSize').value, bold: $('txtBold').checked
+    size: +$('txtSize').value, font: $('txtFont').value
   };
 }
 function drawTextPreview() {
-  const chars = Array.from($('txt').value || ' ').slice(0, 40);
-  const o = textOpts(), cv = $('txtPreview'), w = chars.length * 16;
+  const o = textOpts(), cells = Array.from($('txt').value || ' ').slice(0, 40).flatMap(c => glyphCells(c, o.size, o.font));
+  const cv = $('txtPreview'), w = cells.length * 16;
   cv.width = w; cv.height = 32; cv.style.width = (w * 4) + 'px'; cv.style.height = '128px';
   const ctx = cv.getContext('2d'), img = ctx.createImageData(w, 32);
   const fg = o.colorMode === 0 ? [255, 255, 255] : o.color, bg = o.bgMode ? o.bg : [0, 0, 0];
-  chars.forEach((c, i) => {
-    const b = glyphBits(c, o.size, o.bold);
+  cells.forEach((b, i) => {
     for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) {
       const on = b[y * 2 + (x >> 3)] & (1 << (x & 7)), p = (y * w + i * 16 + x) * 4, col = on ? fg : bg;
       img.data[p] = col[0]; img.data[p + 1] = col[1]; img.data[p + 2] = col[2]; img.data[p + 3] = 255;
@@ -630,9 +673,12 @@ function drawTextPreview() {
   });
   ctx.putImageData(img, 0, 0);
 }
-['txt', 'txtSize', 'txtBold', 'txtColor', 'txtBg', 'txtBgMode', 'txtColorMode'].forEach(id => $(id).addEventListener('input', () => {
-  $('txtSizeV').textContent = $('txtSize').value; drawTextPreview();
+['txt', 'txtSize', 'txtFont', 'txtColor', 'txtBg', 'txtBgMode', 'txtColorMode'].forEach(id => $(id).addEventListener('input', () => {
+  $('txtSizeV').textContent = $('txtSize').value; $('txtSizeBox').style.display = $('txtFont').value.startsWith('pixel') ? 'none' : ''; store.set('txtFont', $('txtFont').value); drawTextPreview();
 }));
+$('txtFont').value = store.get('txtFont', 'pixel'); $('txtSizeBox').style.display = $('txtFont').value.startsWith('pixel') ? 'none' : '';
+$('txtFont').addEventListener('change', () => $('txt').dispatchEvent(new Event('input')));
+pixelFontReady.then(ok => { drawTextPreview(); if (!ok) console.warn('pixel font not loaded, using 黑體'); });
 $('txtSpeed').addEventListener('input', () => $('txtSpeedV').textContent = $('txtSpeed').value);
 $('btnText').onclick = async () => {
   const t = $('txt').value; if (!t.trim()) { toast('請輸入文字'); return; }
@@ -1016,11 +1062,17 @@ function star(d, cx, cy, R, r, c, rot = 0) {
 const tcv = document.createElement('canvas'); tcv.width = tcv.height = N;
 const tctx = tcv.getContext('2d', { willReadFrequently: true });
 function text(d, lines, c, size = 14, offY = 0) {
-  tctx.clearRect(0, 0, N, N); tctx.fillStyle = '#fff'; tctx.textAlign = 'center'; tctx.textBaseline = 'middle';
-  tctx.font = `bold ${size}px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif`;
-  const lh = N / lines.length; lines.forEach((t, i) => tctx.fillText(t, N / 2, lh * i + lh / 2 + 1 + offY));
+  tctx.clearRect(0, 0, N, N); tctx.fillStyle = '#fff'; let thr = 160;
+  if (pixelOK) {                       // crisp bitmap font, lines 13px apart, centred on whole pixels
+    tctx.font = '11px Cubic11'; tctx.textAlign = 'left'; tctx.textBaseline = 'top'; thr = 100;
+    const top = Math.round((N - (lines.length * 13 - 2)) / 2) + offY;
+    lines.forEach((t, i) => tctx.fillText(t, Math.round((N - tctx.measureText(t).width) / 2), top + i * 13));
+  } else {
+    tctx.textAlign = 'center'; tctx.textBaseline = 'middle'; tctx.font = `${size}px ${SANS}`;
+    const lh = N / lines.length; lines.forEach((t, i) => tctx.fillText(t, N / 2, lh * i + lh / 2 + 1 + offY));
+  }
   const s = tctx.getImageData(0, 0, N, N).data;
-  for (let i = 0; i < N * N; i++) if (s[i * 4 + 3] > 120) { d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; }
+  for (let i = 0; i < N * N; i++) if (s[i * 4 + 3] > thr) { d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; }
 }
 function smiley(d, closed) {
   disc(d, 16, 16, 14, [255, 204, 0]);
@@ -1033,7 +1085,7 @@ function sign(d, lines, bg, fg, size) {
   fill(d, [0, 0, 0]); rect(d, 0, 0, N, N, bg); rect(d, 2, 2, N - 4, N - 4, [0, 0, 0]); text(d, lines, fg, size);
 }
 
-const STATIC = [
+const STATIC_DEFS = [
   ['愛心', d => { heart(d, 16, 15, 12, [255, 40, 70]); disc(d, 10, 10, 1.6, [255, 190, 200]); }],
   ['笑臉', d => smiley(d)],
   ['星星', d => star(d, 16, 17, 15, 6.5, [255, 210, 0])],
@@ -1072,7 +1124,9 @@ const STATIC = [
   ['休息中', d => sign(d, ['休息', '中'], [230, 40, 40], [255, 140, 140], 13)],
   ['OPEN', d => sign(d, ['OPEN'], [0, 170, 255], [255, 255, 255], 11)],
   ['LOVE', d => { text(d, ['LO', 'VE'], [255, 60, 120], 15); }],
-].map(([name, draw]) => ({ name, frames: [{ data: (() => { const d = blank(); draw(d); return d; })(), delay: 100 }] }));
+];
+const buildStatic = () => STATIC_DEFS.map(([name, draw]) => ({ name, frames: [{ data: (() => { const d = blank(); draw(d); return d; })(), delay: 100 }] }));
+let STATIC = buildStatic();
 
 function anim(name, count, delay, setup) {
   return { name, make() { const d = blank(), step = setup(), frames = []; for (let i = 0; i < count; i++) { step(d, i, count); frames.push({ data: d.slice(), delay }); } return frames; } };
@@ -1182,6 +1236,7 @@ $('btnToDraw').onclick = () => {
   paintAll(); store.set('drawing', pixels); document.querySelector('#nav button[data-tab="draw"]').click(); toast('已放到畫布');
 };
 renderLib();
+pixelFontReady.then(ok => { if (ok) { STATIC = buildStatic(); if (libKind === 'static') renderLib(); } });
 
 /* ---------- Music visualizer (phone mic → frames streamed as photos) ---------- */
 let mu = null, muStyle = store.get('muStyle', 'bars');
